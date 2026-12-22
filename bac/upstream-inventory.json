@@ -127,23 +127,23 @@
       "path": "src-tauri/Cargo.lock",
       "kind": "dependency",
       "feature": "security patches, PM producer and error log",
-      "reason": "Derived graph includes restored Rust security versions, local GLib, PM libc and bat-error-log.",
+      "reason": "Derived graph includes restored Rust security versions, local GLib, PM libc and bat-error-log, and has no zip because the updater plugin is built without that feature.",
       "plan": "keep",
       "planReason": "Follow bac/SYNC.md#raise-a-rust-dependency-floor; compare parsed lock records so only intended packages differ, then require --locked resolution, floors and the exact backport source.",
       "added": 184,
-      "removed": 88,
+      "removed": 121,
       "digest": null
     },
     {
       "path": "src-tauri/Cargo.toml",
       "kind": "dependency",
       "feature": "security patches, PM producer and error log, opt-in host contracts",
-      "reason": "Root manifest wires the local error logger, Linux libc and GTK-compatible GLib patch. The marked host-contract hook declares the dependency on the local bac-host-contracts crate.",
+      "reason": "Root manifest wires the local error logger, Linux libc and GTK-compatible GLib patch. The marked host-contract hook declares the dependency on the local bac-host-contracts crate. The updater plugin is required without its zip feature, which takes the zip crate out of every target.",
       "plan": "keep",
-      "planReason": "Retain dependency/module registration and GLib patch until GTK supports fixed glib; move PM-only libc to an own crate when runtime extraction permits.",
-      "added": 12,
-      "removed": 0,
-      "digest": "07b207e2b7aebadc16fe80d4292758bba88a8de53deef692b3d91e80797f9b86",
+      "planReason": "Retain dependency/module registration and GLib patch until GTK supports fixed glib; move PM-only libc to an own crate when runtime extraction permits. Restore the updater plugin's default features, and remove bac/tools/tests/updater-archives.test.mjs, when the plugin release upstream locks requires zip 9.0.5 or later (2.14.1 is the first), or sooner if releases start to publish archived installers.",
+      "added": 15,
+      "removed": 1,
+      "digest": "724577e4725e2c74ac82a97fa4c0bc60bb5d1ad73045cb0ec40eb2d1233be04e",
       "hooks": [
         "host-dependency"
       ]

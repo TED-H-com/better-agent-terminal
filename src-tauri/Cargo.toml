@@ -69,7 +69,9 @@ tokio = { version = "1", features = ["rt-multi-thread", "sync", "time"] }
 tauri-plugin-opener = { version = "2", optional = true }
 tauri-plugin-dialog = { version = "2", optional = true }
 tauri-plugin-clipboard-manager = { version = "2", optional = true }
-tauri-plugin-updater = { version = "2", optional = true }
+# Releases publish bare installers (`createUpdaterArtifacts: true`), so the
+# plugin's `zip` feature, its only use of the zip crate, stays off.
+tauri-plugin-updater = { version = "2", optional = true, default-features = false, features = ["rustls-tls"] }
 tauri-plugin-notification = { version = "2", optional = true }
 tauri-plugin-single-instance = { version = "2", optional = true }
 serde = { version = "1", features = ["derive"] }

@@ -1525,7 +1525,7 @@
         "src-tauri/Cargo.lock"
       ],
       "minimum": "9.0.5",
-      "status": "open",
+      "status": "enforced",
       "advisories": [
         {
           "id": "GHSA-8hxf-qr8p-62x4",
@@ -1561,7 +1561,7 @@
           ]
         }
       ],
-      "reason": "Cargo.lock resolves zip 4.6.1 through tauri-plugin-updater 2.10.1; its Windows-only optional zip dependency (^4) is used to extract Windows updater archives, and the fixed 9.0.5 requires a major-version migration."
+      "note": "No supported target resolves zip: src-tauri/Cargo.toml builds tauri-plugin-updater without its zip feature, the plugin's only use of the crate, because releases publish bare installers. The floor stays to reject a zip below 9.0.5 if a later change brings the crate back."
     }
   ]
 }
