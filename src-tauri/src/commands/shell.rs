@@ -202,7 +202,15 @@ mod tests {
         } else {
             Path::new("/definitely-not-here-bat/x.txt")
         };
-        assert!(resolve_reveal_target(bogus).is_none());
+        if cfg!(windows) {
+            assert!(resolve_reveal_target(bogus).is_none());
+        } else {
+            // The root always exists on Unix, so the walk ends there.
+            match resolve_reveal_target(bogus) {
+                Some(RevealTarget::Folder(p)) => assert_eq!(p, Path::new("/")),
+                other => panic!("expected the root for an absolute miss on Unix, got {other:?}"),
+            }
+        }
 
         std::fs::remove_dir_all(&dir).ok();
     }

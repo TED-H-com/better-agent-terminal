@@ -233,6 +233,17 @@
       ]
     },
     {
+      "path": "src-tauri/src/commands/shell.rs",
+      "kind": "test",
+      "feature": "desktop tests on Unix",
+      "reason": "The reveal-target test expected nothing for an absolute path without an existing ancestor; on Unix the root always exists, so the test now expects the root there and still expects nothing on Windows.",
+      "plan": "upstream-as-fix",
+      "planReason": "Offer the Unix expectation upstream and drop this delta when upstream's test accounts for the root.",
+      "added": 9,
+      "removed": 1,
+      "digest": "1ba75ddd1c8dfc8e96774ce02519a3f7b067526c5cc6ce3b641080c84cd85549"
+    },
+    {
       "path": "src-tauri/src/lib.rs",
       "kind": "hook",
       "feature": "error log and archive paging",
