@@ -130,8 +130,8 @@
       "reason": "Derived graph includes restored Rust security versions, local GLib, PM libc and bat-error-log.",
       "plan": "keep",
       "planReason": "Follow bac/SYNC.md#raise-a-rust-dependency-floor; compare parsed lock records so only intended packages differ, then require --locked resolution, floors and the exact backport source.",
-      "added": 182,
-      "removed": 86,
+      "added": 184,
+      "removed": 88,
       "digest": null
     },
     {

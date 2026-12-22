@@ -1385,6 +1385,28 @@
       ]
     },
     {
+      "package": "cookie",
+      "ecosystem": "rust",
+      "lockfiles": [
+        "src-tauri/Cargo.lock"
+      ],
+      "minimum": "0.18.3",
+      "status": "enforced",
+      "advisories": [
+        {
+          "id": "GHSA-8wcq-xq25-7fhm",
+          "severity": "medium",
+          "alerts": [
+            153
+          ],
+          "firstPatched": "0.18.3",
+          "seedStates": [
+            "open"
+          ]
+        }
+      ]
+    },
+    {
       "package": "glib",
       "ecosystem": "rust",
       "lockfiles": [
