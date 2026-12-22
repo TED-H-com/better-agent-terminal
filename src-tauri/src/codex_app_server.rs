@@ -554,6 +554,7 @@ struct CodexSession {
     last_turn_first_token_ms: Option<u64>,
     last_turn_duration_ms: Option<u64>,
     messages: Vec<Value>,
+    remote_history: crate::remote_history::History,
     temporary_image_paths: Vec<PathBuf>,
     command_outputs: HashMap<String, BoundedCommandOutput>,
     command_output_last_emit: HashMap<String, Instant>,
@@ -800,7 +801,7 @@ fn codex_context_window_for_model(model: &str) -> u64 {
     match codex_base_model(model) {
         // The app-server reports the authoritative value in token usage updates.
         // Keep this fallback accurate before the first update arrives.
-        "gpt-6.1-sol" | "gpt-6-astra" | "gpt-6-sol" | "gpt-6-luna" => GPT_6_CONTEXT_WINDOW_FALLBACK,
+        "gpt-6.3-astra" | "gpt-6.2-astra" | "gpt-6.1-sol" | "gpt-6-astra" | "gpt-6-sol" | "gpt-6-luna" => GPT_6_CONTEXT_WINDOW_FALLBACK,
         "gpt-5.6-sol" | "gpt-5.6-terra" | "gpt-5.6-luna" => GPT_5_6_CONTEXT_WINDOW_FALLBACK,
         "gpt-5.5"
         | "gpt-5.4"
@@ -1809,7 +1810,9 @@ fn sanitize_terminal_output(value: &str) -> String {
 }
 
 fn event_payload(session_id: &str, key: &str, value: Value) -> Value {
-    json!({ "sessionId": session_id, key: value })
+    let mut payload = json!({ "sessionId": session_id });
+    payload[key] = value;
+    payload
 }
 
 fn emit(app: &HostContext, name: &str, session_id: &str, key: &str, value: Value) {
@@ -1853,8 +1856,8 @@ fn log_codex(app: &HostContext, session_id: &str, message: impl AsRef<str>) {
     );
 }
 
-fn make_user_message(session_id: &str, prompt: &str, image_count: usize) -> Value {
-    let suffix = if image_count > 0 {
+fn make_user_message(session_id: &str, prompt: &str, image_count: usize, audio_paths: &[String]) -> Value {
+    let mut suffix = if image_count > 0 {
         format!(
             "\n[{image_count} image{} attached]",
             if image_count > 1 { "s" } else { "" }
@@ -1862,6 +1865,13 @@ fn make_user_message(session_id: &str, prompt: &str, image_count: usize) -> Valu
     } else {
         String::new()
     };
+    if !audio_paths.is_empty() {
+        let names = audio_paths.iter()
+            .filter_map(|path| Path::new(path).file_name()?.to_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+        suffix.push_str(&format!("\n[Audio: {names}]"));
+    }
     json!({
         "id": format!("user-{}", now_millis()),
         "sessionId": session_id,
@@ -2066,9 +2076,30 @@ fn cleanup_session_temp_images(session: &mut CodexSession) {
     cleanup_temp_images(std::mem::take(&mut session.temporary_image_paths));
 }
 
-fn build_turn_input(prompt: &str, images: Vec<String>) -> Result<(Value, Vec<PathBuf>), String> {
+fn validate_audio_paths(paths: &[String]) -> Result<(), String> {
+    // Match codex-rs/user-input's local media reader. Reject bad inputs here
+    // instead of letting Codex silently substitute a text placeholder.
+    for path in paths {
+        let file = Path::new(path);
+        let ext = file.extension().and_then(|s| s.to_str()).unwrap_or_default();
+        if !matches!(ext.to_ascii_lowercase().as_str(), "wav" | "mp3" | "m4a" | "webm" | "ogg") {
+            return Err(format!("Unsupported audio format: {path}"));
+        }
+        if !file.is_absolute() || !file.is_file() {
+            return Err(format!("Audio file not found on the host: {path}"));
+        }
+        let size = fs::File::open(file).and_then(|f| f.metadata())
+            .map_err(|err| format!("Cannot read audio file {path}: {err}"))?.len();
+        if size == 0 || size > 50 * 1024 * 1024 {
+            return Err(format!("Audio must be non-empty and at most 50 MiB per file: {path}"));
+        }
+    }
+    Ok(())
+}
+
+fn build_turn_input(prompt: &str, images: Vec<String>, audio_paths: &[String]) -> Result<(Value, Vec<PathBuf>), String> {
     let mut temp_image_paths = Vec::new();
-    let mut items = Vec::with_capacity(images.len() + 1);
+    let mut items = Vec::with_capacity(images.len() + audio_paths.len() + 1);
     for image in images {
         match codex_image_input_item(&image, &mut temp_image_paths) {
             Ok(item) => items.push(item),
@@ -2077,6 +2108,10 @@ fn build_turn_input(prompt: &str, images: Vec<String>) -> Result<(Value, Vec<Pat
                 return Err(err);
             }
         }
+    }
+    // These are user files on the host, never part of temp image cleanup.
+    for path in audio_paths {
+        items.push(json!({ "type": "localAudio", "path": path }));
     }
     items.push(json!({ "type": "text", "text": prompt, "text_elements": [] }));
     Ok((Value::Array(items), temp_image_paths))
@@ -2129,7 +2164,7 @@ fn provider_for_model(model: &str) -> Option<&'static str> {
 }
 
 fn supports_codex_fast_mode(model: &str) -> bool {
-    matches!(codex_base_model(model), "gpt-6.1-sol" | "gpt-6-astra" | "gpt-6-sol" | "gpt-6-luna"
+    matches!(codex_base_model(model), "gpt-6.3-astra" | "gpt-6.2-astra" | "gpt-6.1-sol" | "gpt-6-astra" | "gpt-6-sol" | "gpt-6-luna"
         | "gpt-5.6-sol" | "gpt-5.6-terra" | "gpt-5.6-luna" | "gpt-5.5")
 }
 
@@ -2363,21 +2398,15 @@ fn history_response_message_text(payload: &Value) -> String {
         .filter_map(|(index, block)| {
             let text = text_from_value(block);
             let trimmed = text.trim();
-            // Image attachments are bracketed by text labels in rollouts.
+            // Media attachments are bracketed by text labels in rollouts.
             // Legacy user_message events contain only the actual prompt.
-            let image_after = blocks
-                .get(index + 1)
-                .and_then(|block| block.get("type"))
-                .and_then(Value::as_str)
-                == Some("input_image");
-            let image_before = index
-                .checked_sub(1)
-                .and_then(|index| blocks.get(index))
-                .and_then(|block| block.get("type"))
-                .and_then(Value::as_str)
-                == Some("input_image");
-            if (image_after && trimmed.starts_with("<image "))
-                || (image_before && trimmed == "</image>")
+            let media_type = |i: usize| blocks.get(i)?.get("type")?.as_str();
+            let next = media_type(index + 1);
+            let prev = index.checked_sub(1).and_then(media_type);
+            if (next == Some("input_image") && trimmed.starts_with("<image "))
+                || (prev == Some("input_image") && trimmed == "</image>")
+                || (next == Some("input_audio") && trimmed.starts_with("<audio "))
+                || (prev == Some("input_audio") && trimmed == "</audio>")
             {
                 return None;
             }
@@ -3143,6 +3172,7 @@ fn push_session_item(session: &mut CodexSession, item: Value) {
     session.messages.push(item);
     if session.messages.len() > MSG_BUFFER_CAP {
         let excess = session.messages.len() - MSG_BUFFER_CAP;
+        session.remote_history.append(&session.messages[..excess]);
         session.messages.drain(0..excess);
     }
 }
@@ -3300,9 +3330,15 @@ impl CodexAppServerState {
     }
 
     pub fn supported_models(&self) -> Value {
-        // Order follows the Codex 0.159 catalog priority; the GPT-6 family shares
-        // one API window, so every member gets the 272K / 872K presets Astra had.
+        // Newer Codex models lead the picker; the GPT-6 family uses the same
+        // 272K / 872K context presets.
         let mut models = vec![
+            json!({ "value": "gpt-6.3-astra", "displayName": "GPT-6.3 Astra", "description": "Native audio - video understanding via Codex", "source": "builtin", "inputModalities": ["text", "image", "audio"] }),
+            json!({ "value": "gpt-6.3-astra:272k", "displayName": "GPT-6.3 Astra (272K)", "description": "GPT-6.3 Astra - 272K context window", "source": "builtin" }),
+            json!({ "value": "gpt-6.3-astra:872k", "displayName": "GPT-6.3 Astra (872K)", "description": "GPT-6.3 Astra - 872K context window", "source": "builtin" }),
+            json!({ "value": "gpt-6.2-astra", "displayName": "GPT-6.2 Astra", "description": "Most capable - complex, demanding work", "source": "builtin" }),
+            json!({ "value": "gpt-6.2-astra:272k", "displayName": "GPT-6.2 Astra (272K)", "description": "GPT-6.2 Astra - 272K context window", "source": "builtin" }),
+            json!({ "value": "gpt-6.2-astra:872k", "displayName": "GPT-6.2 Astra (872K)", "description": "GPT-6.2 Astra - 872K context window", "source": "builtin" }),
             json!({ "value": "gpt-6.1-sol", "displayName": "GPT-6.1 Sol", "description": "Latest workhorse - coding and everyday work", "source": "builtin" }),
             json!({ "value": "gpt-6.1-sol:272k", "displayName": "GPT-6.1 Sol (272K)", "description": "GPT-6.1 Sol - 272K context window", "source": "builtin" }),
             json!({ "value": "gpt-6.1-sol:872k", "displayName": "GPT-6.1 Sol (872K)", "description": "GPT-6.1 Sol - 872K context window", "source": "builtin" }),
@@ -5354,6 +5390,7 @@ impl CodexAppServerState {
             last_turn_first_token_ms: None,
             last_turn_duration_ms: None,
             messages: Vec::new(),
+            remote_history: Default::default(),
             temporary_image_paths: Vec::new(),
             command_outputs: HashMap::new(),
             command_output_last_emit: HashMap::new(),
@@ -5421,7 +5458,7 @@ impl CodexAppServerState {
                         session.sandbox_mode, session.approval_policy
                     ),
                 );
-                session.messages.push(msg.clone());
+                push_session_item(session, msg.clone());
                 emit(app, "claude:message", &session_id, "message", msg);
                 emit(
                     app,
@@ -5441,7 +5478,7 @@ impl CodexAppServerState {
 
         if let Some(prompt) = options.get("prompt").and_then(Value::as_str) {
             if !prompt.trim().is_empty() {
-                self.send_message(app, session_id.clone(), prompt.to_string(), Vec::new())?;
+                self.send_message(app, session_id.clone(), prompt.to_string(), Vec::new(), Vec::new())?;
             }
         }
         Ok(json!({ "ok": true, "sessionId": session_id, "sdkSessionId": thread_id }))
@@ -5482,7 +5519,7 @@ impl CodexAppServerState {
             "claude:history",
             session_id,
             "items",
-            json!(bound_codex_history(history, session_id)),
+            Value::Array(bound_codex_history(history, session_id)),
         );
         emit(app, "claude:status", session_id, "meta", meta);
         Some(json!({ "ok": true, "sessionId": session_id,
@@ -5696,6 +5733,7 @@ impl CodexAppServerState {
             last_turn_first_token_ms: None,
             last_turn_duration_ms: None,
             messages: Vec::new(),
+            remote_history: Default::default(),
             temporary_image_paths: Vec::new(),
             command_outputs: HashMap::new(),
             command_output_last_emit: HashMap::new(),
@@ -5765,18 +5803,14 @@ impl CodexAppServerState {
                 history_items.len()
             ),
         );
+        let split = history_items.len().saturating_sub(MSG_BUFFER_CAP);
+        let history = crate::remote_history::History::default();
+        history.append(&history_items[..split]);
         {
             let mut sessions = self.inner.sessions.lock().expect("codex sessions lock");
             if let Some(session) = sessions.get_mut(&session_id) {
-                session.messages = history_items
-                    .iter()
-                    .rev()
-                    .take(MSG_BUFFER_CAP)
-                    .cloned()
-                    .collect::<Vec<_>>()
-                    .into_iter()
-                    .rev()
-                    .collect();
+                session.remote_history = history;
+                session.messages = history_items[split..].to_vec();
             }
         }
         emit(
@@ -5784,7 +5818,7 @@ impl CodexAppServerState {
             "claude:history",
             &session_id,
             "items",
-            json!(history_items),
+            Value::Array(history_items),
         );
         emit(
             app,
@@ -5819,6 +5853,7 @@ impl CodexAppServerState {
         session_id: String,
         prompt: String,
         images: Vec<String>,
+        audio_paths: Vec<String>,
     ) -> Result<Value, BridgeError> {
         if self.pm_state(&session_id).is_some() { return Err(bridge_error("PM_RUNTIME_SEND_IDENTITY_REQUIRED")); }
         let input_entry = self.begin_native_input(&session_id)?;
@@ -5827,7 +5862,9 @@ impl CodexAppServerState {
             return Err(bridge_error("Session is reloading; wait before sending a message"));
         }
         let image_count = images.len();
-        let prompt = if prompt.trim().is_empty() && !images.is_empty() {
+        let prompt = if prompt.trim().is_empty() && !audio_paths.is_empty() {
+            "Please analyze the attached media.".to_string()
+        } else if prompt.trim().is_empty() && !images.is_empty() {
             "Please analyze the attached image.".to_string()
         } else {
             prompt.trim().to_string()
@@ -5854,6 +5891,9 @@ impl CodexAppServerState {
             || self.inner.reloading_sessions.lock().expect("codex reload lock").contains(&session_id) {
             return Ok(json!({ "ok": false, "cancelled": true, "error": "Agent restarted; queued message cancelled" }));
         }
+        if let Err(error) = validate_audio_paths(&audio_paths) {
+            return Ok(json!({ "ok": false, "error": error }));
+        }
         // Freeze the preference before thread/process startup can block. A
         // checkbox change during startup still belongs to the following turn.
         let (fast_mode, fast_mode_epoch) = {
@@ -5863,7 +5903,7 @@ impl CodexAppServerState {
             session.turn_fast_mode = session.effective_fast_mode();
             (session.turn_fast_mode, session.fast_mode_epoch)
         };
-        let (input, mut temp_image_paths) = match build_turn_input(&prompt, images) {
+        let (input, mut temp_image_paths) = match build_turn_input(&prompt, images, &audio_paths) {
             Ok(input) => input,
             Err(err) => {
                 log_codex(
@@ -5913,6 +5953,12 @@ impl CodexAppServerState {
                     session.thread_id.as_deref().unwrap_or("none")
                 ),
             );
+            // Check the actual turn model after startup, in case it changed
+            // while the client was waiting for the thread to become ready.
+            if !audio_paths.is_empty() && codex_base_model(&session.model) != "gpt-6.3-astra" {
+                cleanup_temp_images(temp_image_paths);
+                return Ok(json!({ "ok": false, "error": "Select GPT-6.3 Astra to send native audio." }));
+            }
             let interrupted_turn = if let Some(turn_id) = session.active_turn_id.clone() {
                 let Some(thread_id) = session.thread_id.clone() else {
                     cleanup_temp_images(temp_image_paths);
@@ -6054,8 +6100,8 @@ impl CodexAppServerState {
                 "waiting_for_api",
                 "Still waiting for Codex API response.",
             );
-            let msg = make_user_message(&session_id, &prompt, image_count);
-            session.messages.push(msg.clone());
+            let msg = make_user_message(&session_id, &prompt, image_count, &audio_paths);
+            push_session_item(session, msg.clone());
             emit(app, "claude:message", &session_id, "message", msg);
             emit(
                 app,
@@ -6586,6 +6632,7 @@ impl CodexAppServerState {
             session.last_turn_first_token_ms = None;
             session.last_turn_duration_ms = None;
             session.messages.clear();
+            session.remote_history = Default::default();
             session.warned_stale_turn_ids.clear();
             session.stale_turn_event_counts.clear();
             cleanup_session_temp_images(session);
@@ -6724,7 +6771,7 @@ impl CodexAppServerState {
             session_id,
             "Session is resting. Send a message to wake it up.".to_string(),
         );
-        session.messages.push(msg.clone());
+        push_session_item(session, msg.clone());
         drop(sessions);
         emit(app, "claude:message", session_id, "message", msg);
         emit(
@@ -6752,6 +6799,34 @@ impl CodexAppServerState {
     }
 
     pub fn get_session_state(&self, session_id: &str) -> Option<Value> {
+        self.session_state_for_client(session_id, false)
+    }
+
+    pub(crate) fn remote_tail(&self, session_id: &str) -> Option<Vec<Value>> {
+        let sessions = self.inner.sessions.lock().ok()?;
+        let session = sessions.get(session_id)?;
+        Some(session.remote_history.tail(&session.messages))
+    }
+
+    pub(crate) fn remote_page(&self, session_id: &str, params: &Value) -> Result<Value, String> {
+        let (history, total) = {
+            let sessions = self.inner.sessions.lock().map_err(|_| "Sessions unavailable")?;
+            let session = sessions.get(session_id).ok_or("Session unavailable")?;
+            (session.remote_history.clone(), session.remote_history.len() + session.messages.len())
+        };
+        // Disk reads, previews and serialization run outside the shared session
+        // lock. A row evicted since the count was read is now in the prefix.
+        history.page(total, params, |index| {
+            let sessions = self.inner.sessions.lock().map_err(|_| "Sessions unavailable")?;
+            let session = sessions.get(session_id).ok_or("Session unavailable")?;
+            if !history.same_session(&session.remote_history) {
+                return Err("History changed. Reload the session.".into());
+            }
+            Ok(index.checked_sub(history.len()).and_then(|i| session.messages.get(i)).cloned())
+        })
+    }
+
+    pub(crate) fn session_state_for_client(&self, session_id: &str, remote: bool) -> Option<Value> {
         let pending_permission = self.pending_approval_data(session_id);
         self.inner
             .sessions
@@ -6759,15 +6834,26 @@ impl CodexAppServerState {
             .expect("codex sessions lock")
             .get(session_id)
             .map(|session| {
-                json!({
+                let mut snapshot = json!({
                     "sessionId": session.session_id,
                     "meta": session.metadata(),
-                    "messages": session.messages,
                     "isStreaming": session.is_running,
-                    "streamingText": session.assistant_text,
-                    "streamingThinking": session.thinking_text,
                     "pendingPermission": pending_permission,
-                })
+                });
+                snapshot["messages"] = Value::Array(if remote {
+                    session.remote_history.tail(&session.messages)
+                } else {
+                    session.messages.clone()
+                });
+                for (key, text) in [("streamingText", &session.assistant_text),
+                                    ("streamingThinking", &session.thinking_text)] {
+                    // Even fully escaped control characters fit alongside the page.
+                    let mut start = if remote { text.len().saturating_sub(192 * 1024) } else { 0 };
+                    while !text.is_char_boundary(start) { start += 1; }
+                    if start > 0 { snapshot["streamingTruncated"] = json!(true); }
+                    snapshot[key] = json!(&text[start..]);
+                }
+                snapshot
             })
     }
 
@@ -6838,7 +6924,7 @@ impl CodexAppServerState {
             session_id,
             format!("Codex model updated to {}.", session.model),
         );
-        session.messages.push(msg.clone());
+        push_session_item(session, msg.clone());
         emit(app, "claude:message", session_id, "message", msg);
         emit(app, "claude:status", session_id, "meta", meta.clone());
         Some(json!(true))
@@ -6875,7 +6961,7 @@ impl CodexAppServerState {
             session_id,
             format!("Codex reasoning effort updated to {}.", session.effort),
         );
-        session.messages.push(msg.clone());
+        push_session_item(session, msg.clone());
         emit(app, "claude:message", session_id, "message", msg);
         emit(app, "claude:status", session_id, "meta", meta);
         Some(json!(true))
@@ -6899,7 +6985,7 @@ impl CodexAppServerState {
             session_id,
             format!("Codex sandbox updated to {}.", session.sandbox_mode),
         );
-        session.messages.push(msg.clone());
+        push_session_item(session, msg.clone());
         emit(app, "claude:message", session_id, "message", msg);
         Some(json!(true))
     }
@@ -6922,7 +7008,7 @@ impl CodexAppServerState {
             session_id,
             format!("Codex approval updated to {}.", session.approval_policy),
         );
-        session.messages.push(msg.clone());
+        push_session_item(session, msg.clone());
         emit(app, "claude:message", session_id, "message", msg);
         Some(json!(true))
     }
@@ -8141,7 +8227,7 @@ fn handle_item_completed(
                 if !thinking.is_empty() {
                     msg["thinking"] = json!(thinking);
                 }
-                session.messages.push(msg.clone());
+                push_session_item(session, msg.clone());
                 (Some(msg), None)
             } else {
                 (None, Some(()))
@@ -8696,6 +8782,7 @@ mod tests {
             last_turn_first_token_ms: None,
             last_turn_duration_ms: None,
             messages: Vec::new(),
+            remote_history: Default::default(),
             temporary_image_paths: Vec::new(),
             command_outputs: HashMap::new(),
             command_output_last_emit: HashMap::new(),
@@ -8708,6 +8795,19 @@ mod tests {
             ignored_turn_ids: Vec::new(),
             warned_stale_turn_ids: Vec::new(),
             stale_turn_event_counts: HashMap::new(),
+        }
+    }
+
+    #[cfg(not(feature = "desktop"))]
+    impl CodexAppServerState {
+        pub(crate) fn seed_remote_history_test(&self) {
+            let mut session = test_codex_session();
+            session.messages.clear();
+            for i in 0..350 {
+                push_session_item(&mut session, json!({"id":i.to_string(), "role":"assistant","content":"row"}));
+            }
+            push_session_item(&mut session, json!({"id":"large","toolName":"Read","input":{},"result":"x".repeat(5_000_000)}));
+            self.inner.sessions.lock().unwrap().insert("session-1".into(), session);
         }
     }
 
@@ -9065,8 +9165,9 @@ mod tests {
             .iter()
             .filter_map(|model| model.get("value").and_then(Value::as_str))
             .collect::<Vec<_>>();
-        assert_eq!(values[0], "gpt-6.1-sol", "catalog priority 1 leads the picker");
-        for base in ["gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna"] {
+        assert_eq!(values[0], "gpt-6.3-astra", "the latest Astra leads the picker");
+        assert_eq!(models[0]["inputModalities"], json!(["text", "image", "audio"]));
+        for base in ["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna"] {
             assert!(values.contains(&base), "{base} missing");
             let k272 = format!("{base}:272k");
             let k872 = format!("{base}:872k");
@@ -9084,10 +9185,45 @@ mod tests {
     }
 
     #[test]
+    fn codex_audio_uses_host_paths_and_survives_turn_cleanup() {
+        let path = env::temp_dir().join(format!("bat audio {}.WAV", std::process::id()));
+        let paths = vec![path.to_string_lossy().into_owned()];
+        fs::write(&path, b"").unwrap();
+        assert!(validate_audio_paths(&paths).is_err());
+        fs::write(&path, b"audio").unwrap();
+        validate_audio_paths(&paths).unwrap();
+        let (items, temps) = build_turn_input(
+            "Listen",
+            vec!["data:image/png;base64,aGVsbG8=".into()],
+            &paths,
+        ).unwrap();
+        assert_eq!(items[0]["type"], "localImage");
+        assert_eq!(items[1], json!({ "type": "localAudio", "path": paths[0] }));
+        assert_eq!(items[2]["text"], "Listen");
+        cleanup_temp_images(temps);
+        assert_eq!(fs::read(&path).unwrap(), b"audio");
+        fs::remove_file(path).unwrap();
+        assert!(validate_audio_paths(&paths).is_err());
+        assert!(validate_audio_paths(&["movie.mp4".into()]).unwrap_err().contains("format"));
+        assert!(supports_codex_fast_mode("gpt-6.3-astra:872k"));
+        assert_eq!(codex_context_window_for_model("gpt-6.3-astra"), GPT_6_CONTEXT_WINDOW_FALLBACK);
+    }
+
+    #[test]
+    fn codex_history_pairs_audio_rollouts_with_plain_user_messages() {
+        let content = r#"{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<audio name=[Audio #1] path=\"/tmp/test.wav\">"},{"type":"input_audio","audio_url":"data:audio/wav;base64,AAAA"},{"type":"input_text","text":"</audio>"},{"type":"input_text","text":"Listen"}]}}
+{"type":"event_msg","payload":{"type":"user_message","message":"Listen"}}"#;
+        let messages = codex_history_items_from_content("s", content);
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0]["content"], "Listen");
+    }
+
+    #[test]
     fn codex_turn_input_converts_data_url_images_to_local_image_items() {
         let (input, temp_images) = build_turn_input(
             "describe this",
             vec!["data:image/png;base64,aGVsbG8=".to_string()],
+            &[],
         )
         .expect("turn input");
         let items = input.as_array().expect("input items");
@@ -9108,6 +9244,7 @@ mod tests {
         let (input, temp_images) = build_turn_input(
             "describe this",
             vec!["https://example.com/screenshot.png".to_string()],
+            &[],
         )
         .expect("turn input");
         assert!(temp_images.is_empty());
@@ -9133,7 +9270,7 @@ mod tests {
         assert!(state.stale_turn_notification("session-1", "turn/completed", &old_completion).is_none());
         let (_, images) = build_turn_input("new image", vec![
             "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jz1sAAAAASUVORK5CYII=".into(),
-        ]).unwrap();
+        ], &[]).unwrap();
         let image_path = images[0].clone();
         {
             let mut sessions = state.inner.sessions.lock().unwrap();
@@ -9277,6 +9414,11 @@ mod tests {
         assert_eq!(split_codex_model_selection("vendor:model"), ("vendor:model", None));
         assert_eq!(split_codex_model_selection("gpt-6-astra:0k"), ("gpt-6-astra:0k", None));
         assert_eq!(codex_context_window_for_model("gpt-6-astra:872k"), 872_000);
+        assert_eq!(codex_context_window_for_model("gpt-6.2-astra:872k"), 872_000);
+        assert_eq!(codex_context_window_for_model("gpt-6.3-astra:272k"), 272_000);
+        assert_eq!(codex_context_window_for_model("gpt-6.3-astra:872k"), 872_000);
+        assert_eq!(codex_context_window_for_model("gpt-6.3-astra"), GPT_6_CONTEXT_WINDOW_FALLBACK);
+        assert_eq!(codex_context_window_for_model("gpt-6.2-astra"), GPT_6_CONTEXT_WINDOW_FALLBACK);
         assert_eq!(codex_context_window_for_model("gpt-6.1-sol:872k"), 872_000);
         assert_eq!(codex_context_window_for_model("gpt-6-sol"), GPT_6_CONTEXT_WINDOW_FALLBACK);
         assert_eq!(codex_context_window_for_model("gpt-6-luna"), GPT_6_CONTEXT_WINDOW_FALLBACK);
@@ -9319,6 +9461,29 @@ mod tests {
         );
         assert_eq!(turn["model"], "gpt-6-astra");
         assert!(turn.get("config").is_none());
+    }
+
+    #[test]
+    fn astra_63_presets_support_start_resume_and_fast_turns() {
+        for (selection, window) in [("gpt-6.3-astra:272k", 272_000), ("gpt-6.3-astra:872k", 872_000)] {
+            let start = build_thread_start_params(selection, "/repo", "on-request", "workspace-write");
+            let resume = build_thread_resume_params("thread-1", selection, "/repo", "on-request", "workspace-write");
+            for params in [start, resume] {
+                assert_eq!(params["model"], "gpt-6.3-astra");
+                assert_eq!(params["config"]["model_context_window"], window);
+                assert_eq!(params["serviceTier"], "default");
+            }
+            assert!(supports_codex_fast_mode(selection));
+            for (fast, tier) in [(false, "default"), (true, "fast")] {
+                let turn = build_turn_start_params("thread-1", json!([]), selection, "high", "on-request", "workspace-write", fast);
+                assert_eq!(turn["model"], "gpt-6.3-astra");
+                assert_eq!(turn["serviceTier"], tier);
+                assert!(turn.get("config").is_none());
+            }
+        }
+        let bare = build_thread_start_params("gpt-6.3-astra", "/repo", "on-request", "workspace-write");
+        assert!(bare.get("config").is_none());
+        assert!(supports_codex_fast_mode("gpt-6.3-astra"));
     }
 
     #[test]
@@ -9652,6 +9817,7 @@ mod tests {
             last_turn_first_token_ms: None,
             last_turn_duration_ms: None,
             messages: Vec::new(),
+            remote_history: Default::default(),
             temporary_image_paths: Vec::new(),
             command_outputs: HashMap::new(),
             command_output_last_emit: HashMap::new(),
@@ -9706,6 +9872,7 @@ mod tests {
             last_turn_first_token_ms: None,
             last_turn_duration_ms: None,
             messages: Vec::new(),
+            remote_history: Default::default(),
             temporary_image_paths: Vec::new(),
             command_outputs: HashMap::new(),
             command_output_last_emit: HashMap::new(),
@@ -9768,6 +9935,7 @@ mod tests {
             last_turn_first_token_ms: None,
             last_turn_duration_ms: None,
             messages: Vec::new(),
+            remote_history: Default::default(),
             temporary_image_paths: Vec::new(),
             command_outputs: HashMap::new(),
             command_output_last_emit: HashMap::new(),
@@ -10461,9 +10629,69 @@ invalid json
 
         let recovered = state.get_session_state("session-1").expect("state");
         assert_eq!(recovered["pendingPermission"], request_data);
+        let remote = state.session_state_for_client("session-1", true).unwrap();
+        assert_eq!(remote["pendingPermission"], request_data);
         // Another session's approval is not this session's problem.
         assert!(state.get_session_state("session-2").is_none());
     }
+
+    #[test]
+    fn remote_codex_large_history_pages_survive_live_eviction_and_fit_both_protocols() {
+        use crate::remote_core::{guard_remote_history_event, guard_remote_invoke_response, serialized_response_size};
+        let state = CodexAppServerState::default();
+        let mut session = test_codex_session();
+        session.messages.clear();
+        session.assistant_text = "串流".repeat(200_000);
+        session.thinking_text = "推理".repeat(200_000);
+        for i in 0..420 {
+            let item = if i == 418 {
+                json!({"id":i.to_string(), "toolName":"Bash", "input":{}, "result":"x".repeat(26_098_420)})
+            } else {
+                json!({"id":i.to_string(), "role":"assistant", "content":"界".repeat(4000)})
+            };
+            push_session_item(&mut session, item);
+        }
+        assert_eq!(session.messages.len(), MSG_BUFFER_CAP);
+        state.inner.sessions.lock().unwrap().insert("session-1".into(), session);
+        let snapshot = state.session_state_for_client("session-1", true).unwrap();
+        assert_eq!(snapshot["streamingTruncated"], true);
+        assert!(snapshot["streamingText"].as_str().unwrap().ends_with("串流"));
+        let rows = snapshot["messages"].as_array().unwrap();
+        assert!(rows.len() < 120 && rows.len() > 1);
+        assert!(serialized_response_size(&snapshot["messages"]) <= 1024 * 1024);
+        let page = rows[0]["remotePage"].clone();
+        assert_eq!(page["total"], 420);
+        assert_eq!(rows[rows.len()-2]["remoteDetail"]["index"], 418);
+        assert_eq!(rows[rows.len()-2]["payloadPreview"]["result"], true);
+        let frame = guard_remote_history_event(json!({
+            "type":"event", "channel":"agent:history",
+            "params":{"sessionId":"session-1","items":rows}, "args":["session-1",rows]
+        }));
+        assert_eq!(frame["params"]["items"][0]["remotePage"], page);
+        let response = guard_remote_invoke_response(json!({"type":"invoke-result","result":{"state":snapshot}}));
+        assert_eq!(response["type"], "invoke-result");
+        {
+            let mut sessions = state.inner.sessions.lock().unwrap();
+            let session = sessions.get_mut("session-1").unwrap();
+            assert_eq!(session.messages[MSG_BUFFER_CAP - 2]["result"].as_str().unwrap().len(), 26_098_420);
+            push_session_item(session, json!({"id":"420","role":"assistant","content":"new"}));
+        }
+        let mut end = page["before"].as_u64().unwrap() as usize;
+        assert_eq!(end + rows.len(), 420);
+        for (i,row) in rows.iter().enumerate() { assert_eq!(row["id"], (end+i).to_string()); }
+        while end > 0 {
+            let earlier = state.remote_page("session-1", &json!({"key":page["key"],"before":end,"limit":100})).unwrap();
+            assert_eq!(earlier["end"], end);
+            let start = earlier["start"].as_u64().unwrap() as usize;
+            let items = earlier["messages"].as_array().unwrap();
+            assert!(start < end && end - start == items.len());
+            for (i,row) in items.iter().enumerate() { assert_eq!(row["id"], (start+i).to_string()); }
+            end = start;
+        }
+        state.inner.sessions.lock().unwrap().insert("session-1".into(), test_codex_session());
+        assert!(state.remote_page("session-1", &json!({"key":page["key"],"before":0})).is_err());
+    }
+
     const BUNDLED_CODEX: &str = "native:/opt/bat-server/releases/v3.2.5/codex-runtime/bin/codex";
     const MANAGED_CODEX: &str =
         "native:/home/u/.bat-server/runtimes/codex/0.152.1/linux-x64/bin/codex";
@@ -10676,7 +10904,7 @@ invalid json
         let turn = state.turn_operation_lock("session-1");
         let held = turn.lock().unwrap();
         std::thread::scope(|scope| {
-            let sending = scope.spawn(|| state.send_message(&app, "session-1".into(), "queued input".into(), vec![]));
+            let sending = scope.spawn(|| state.send_message(&app, "session-1".into(), "queued input".into(), vec![], vec![]));
             let until = Instant::now() + Duration::from_secs(2);
             while identity.view()["received"] == 0 {
                 assert!(Instant::now() < until);
@@ -10712,7 +10940,7 @@ invalid json
                 if inject {
                     state.inject_context(&app, "session-1".into(), format!("{BAT_CONTEXT_TRANSFER_MARKER}\nqueued context"))
                 } else {
-                    state.send_message(&app, "session-1".into(), "queued input".into(), vec![])
+                    state.send_message(&app, "session-1".into(), "queued input".into(), vec![], vec![])
                 }
             });
             let until = Instant::now() + Duration::from_secs(2);

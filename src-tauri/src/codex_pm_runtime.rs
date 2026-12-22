@@ -1460,7 +1460,7 @@ impl CodexAppServerState {
                 session.is_running = true;
                 session.active_turn_key = Some(turn_key.clone());
                 session.last_turn_started_at = Some(Instant::now());
-                let mut message = make_user_message(id, prompt, 0);
+                let mut message = make_user_message(id, prompt, 0, &[]);
                 message["clientMessageId"] = json!(client);
                 session.messages.push(message.clone());
                 emit(app, "claude:message", id, "message", message);
@@ -1549,6 +1549,7 @@ fn pm_session(id: &str, cwd: &str, model: &str) -> CodexSession {
         last_turn_first_token_ms: None,
         last_turn_duration_ms: None,
         messages: vec![],
+        remote_history: Default::default(),
         temporary_image_paths: vec![],
         command_outputs: HashMap::new(),
         command_output_last_emit: HashMap::new(),

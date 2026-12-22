@@ -19,6 +19,8 @@
     "preview": "预览",
     "openContainingFolder": "打开文件所在文件夹",
     "openFile": "打开文件",
+    "downloadAndOpen": "下载并打开",
+    "documentUnavailable": "无法预览文档，请尝试下载副本。",
     "downloadFile": "下载副本"
   },
   "app": {
@@ -545,6 +547,10 @@
     "daysAgo": "{{count}} 天前"
   },
   "claude": {
+    "remoteHistoryUnavailable": "无法加载这段历史，已保留当前内容。请确认远程主机已更新。",
+    "remoteDetail": "查看完整数据",
+    "previousPart": "上一段",
+    "nextPart": "下一段",
     "fastModeUnsupported": "此模型不支持 Fast 模式。",
     "fastModeBusy": "Fast 的更改将从下一回合开始生效。",
     "fastModeNextTurn": "下回合生效",
@@ -615,6 +621,13 @@
     "suggestedTab": "建议",
     "removeImage": "移除图片",
     "addImage": "添加图片",
+    "videoAttachment": "视频",
+    "videoAttachmentHint": "可询问画面和声音。Codex 会收到主机上的文件路径，并可在视频理解工具可用时读取视频。",
+    "switchToVideo": "改为发送视频",
+    "nativeAudio": "原生音频",
+    "pathOnly": "仅路径",
+    "sendAsAudio": "作为音频发送（每个文件上限 50 MiB）",
+    "switchToPath": "改为仅发送文件路径",
     "removeFile": "移除文件",
     "addFile": "附加文件",
     "attachFiles": "附加文件（最多 10 个）",

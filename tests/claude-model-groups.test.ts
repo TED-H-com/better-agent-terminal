@@ -19,43 +19,49 @@ import {
 function main() {
   assert.equal(DEFAULT_CODEX_MODEL, 'gpt-6-sol')
   assert.deepEqual(
-    CODEX_MODELS.slice(0, 13).map(model => model.value),
+    CODEX_MODELS.slice(0, 19).map(model => model.value),
     [
+      'gpt-6.3-astra', 'gpt-6.3-astra:272k', 'gpt-6.3-astra:872k',
+      'gpt-6.2-astra', 'gpt-6.2-astra:272k', 'gpt-6.2-astra:872k',
       'gpt-6.1-sol', 'gpt-6.1-sol:272k', 'gpt-6.1-sol:872k',
       'gpt-6-astra', 'gpt-6-astra:272k', 'gpt-6-astra:872k',
       'gpt-6-sol', 'gpt-6-sol:272k', 'gpt-6-sol:872k',
       'gpt-6-luna', 'gpt-6-luna:272k', 'gpt-6-luna:872k',
       'gpt-5.6-sol',
     ],
-    'the Codex picker should follow the Codex catalog priority: GPT-6.1 Sol, Astra, GPT-6 Sol, Luna, then the GPT-5.6 family',
+    'the Codex picker should show GPT-6.3 Astra first, followed by the existing models',
   )
   assert.ok(CODEX_MODELS.every(model => typeof model.description === 'string' && model.description.length > 0))
 
   assert.deepEqual(splitCodexModelSelection('gpt-6-astra:872k'), { model: 'gpt-6-astra', contextWindow: 872_000 })
+  assert.deepEqual(splitCodexModelSelection('gpt-6.3-astra:272k'), { model: 'gpt-6.3-astra', contextWindow: 272_000 })
+  assert.deepEqual(splitCodexModelSelection('gpt-6.3-astra:872k'), { model: 'gpt-6.3-astra', contextWindow: 872_000 })
+  assert.deepEqual(splitCodexModelSelection('gpt-6.3-astra'), { model: 'gpt-6.3-astra', contextWindow: null })
   assert.deepEqual(splitCodexModelSelection('gpt-6-astra'), { model: 'gpt-6-astra', contextWindow: null })
   assert.deepEqual(splitCodexModelSelection('vendor:model'), { model: 'vendor:model', contextWindow: null })
 
   // Codex rows: each GPT-6 model collapses to one row with Default / 272K /
   // 872K pills, everything from GPT-5.6 Sol down stays a plain single row.
   const codexRows = groupCodexModelRows(CODEX_MODELS.map(model => ({ ...model, source: 'builtin' })))
-  assert.deepEqual(codexRows.slice(0, 5).map(row => row.key), ['gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol'])
-  assert.equal(codexRows[0].label, 'GPT-6.1 Sol')
-  assert.equal(codexRows[1].label, 'GPT-6 Astra')
+  assert.deepEqual(codexRows.slice(0, 7).map(row => row.key), ['gpt-6.3-astra', 'gpt-6.2-astra', 'gpt-6.1-sol', 'gpt-6-astra', 'gpt-6-sol', 'gpt-6-luna', 'gpt-5.6-sol'])
+  assert.equal(codexRows[0].label, 'GPT-6.3 Astra')
+  assert.equal(codexRows[1].label, 'GPT-6.2 Astra')
   assert.deepEqual(
-    codexRows[1].options.map(option => [option.label, option.value, option.contextWindow]),
-    [['Default', 'gpt-6-astra', null], ['272K', 'gpt-6-astra:272k', 272_000], ['872K', 'gpt-6-astra:872k', 872_000]],
+    codexRows[0].options.map(option => [option.label, option.value, option.contextWindow]),
+    [['Default', 'gpt-6.3-astra', null], ['272K', 'gpt-6.3-astra:272k', 272_000], ['872K', 'gpt-6.3-astra:872k', 872_000]],
   )
-  assert.deepEqual(codexRows.slice(0, 4).map(row => row.options.length), [3, 3, 3, 3], 'every GPT-6 row carries window pills')
-  assert.deepEqual(codexRows.slice(4).map(row => row.options.length), codexRows.slice(4).map(() => 0),
+  assert.deepEqual(codexRows.slice(0, 6).map(row => row.options.length), [3, 3, 3, 3, 3, 3], 'every GPT-6 row carries window pills')
+  assert.deepEqual(codexRows.slice(6).map(row => row.options.length), codexRows.slice(6).map(() => 0),
     'rows from GPT-5.6 Sol down carry no window pills')
-  assert.equal(codexRows.length, CODEX_MODELS.length - 8, 'four GPT-6 preset pairs collapse into their rows')
+  assert.equal(codexRows.length, CODEX_MODELS.length - 12, 'six GPT-6 preset pairs collapse into their rows')
   const codexGrouped = codexRows.flatMap(row => (row.options.length > 0 ? row.options.map(o => o.value) : [row.key]))
   assert.deepEqual([...codexGrouped].sort(), [...CODEX_MODELS.map(m => m.value)].sort(), 'grouping must preserve every Codex id')
-  assert.equal(codexModelValueForRow(codexRows[1], 872_000), 'gpt-6-astra:872k', 'carry the window when the row offers it')
-  assert.equal(codexModelValueForRow(codexRows[1], undefined), 'gpt-6-astra', 'no carried window → Default pill')
-  assert.equal(codexModelValueForRow(codexRows[1], null), 'gpt-6-astra')
-  assert.equal(codexModelValueForRow(codexRows[0], 872_000), 'gpt-6.1-sol:872k', 'GPT-6.1 Sol carries the window too')
-  assert.equal(codexModelValueForRow(codexRows[4], 872_000), 'gpt-5.6-sol', 'plain rows ignore the carried window')
+  assert.equal(codexModelValueForRow(codexRows[0], 872_000), 'gpt-6.3-astra:872k', 'carry the window when the row offers it')
+  assert.equal(codexModelValueForRow(codexRows[0], undefined), 'gpt-6.3-astra', 'no carried window → Default pill')
+  assert.equal(codexModelValueForRow(codexRows[0], null), 'gpt-6.3-astra')
+  assert.equal(codexModelValueForRow(codexRows[1], 872_000), 'gpt-6.2-astra:872k', 'GPT-6.2 Astra carries the window too')
+  assert.equal(codexModelValueForRow(codexRows[2], 872_000), 'gpt-6.1-sol:872k', 'GPT-6.1 Sol carries the window too')
+  assert.equal(codexModelValueForRow(codexRows[6], 872_000), 'gpt-5.6-sol', 'plain rows ignore the carried window')
 
   const rows = groupClaudeModelRows(CLAUDE_BUILTIN_MODELS)
 
@@ -116,6 +122,14 @@ function main() {
     assert.ok(source.includes('getClaudeModelPricing(model, totalIn, true)'),
       `${panel} must treat per-model SDK usage as cumulative when estimating tiered pricing`)
   }
+  // With the default model left on "Agent default", a session that has not run
+  // a turn yet reports no model. The chip is the only visible way to open the
+  // picker, so it must render with a fallback label instead of disappearing.
+  const claudePanel = readFileSync('renderer/src/components/ClaudeAgentPanel.tsx', 'utf8')
+  assert.doesNotMatch(claudePanel, /\{currentModel && \(\s*<span\s+className="claude-status-btn"/,
+    'the Claude model chip must not be hidden while no model has been reported yet')
+  assert.match(claudePanel, /\{'<\/>'\} \{currentModelLabel \|\| t\('settings\.agentModelDefault'\)\}/,
+    'the Claude model chip must label an unset model as the agent default')
   for (const model of ['claude-fable-5-2', 'claude-fable-5-2[1m]', ...fable52.options.map(o => o.value)]) {
     assert.deepEqual(getClaudeModelPricing(model), {
       input: 8, output: 40, cacheRead: 0.20, cacheWrite5m: 10, cacheWrite1h: 16,
