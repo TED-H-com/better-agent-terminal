@@ -809,6 +809,30 @@
       ]
     },
     {
+      "package": "i18next",
+      "ecosystem": "npm",
+      "lockfiles": [
+        "pnpm-lock.yaml"
+      ],
+      "minimum": "26.3.4",
+      "status": "enforced",
+      "advisories": [
+        {
+          "id": "GHSA-6jcc-5g8w-32mx",
+          "severity": "medium",
+          "alerts": [
+            151,
+            152
+          ],
+          "firstPatched": "26.3.4",
+          "seedStates": [
+            "open"
+          ]
+        }
+      ],
+      "reason": "One of this package's alerts names package.json; advisories reported against the root manifest apply to pnpm-lock.yaml, alongside the lock file alert for the same package. No 25.x release carries the fix, so package.json requires ^26.3.4."
+    },
+    {
       "package": "ip-address",
       "ecosystem": "npm",
       "lockfiles": [

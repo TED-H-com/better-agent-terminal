@@ -96,10 +96,10 @@
       "feature": "security patches and archive test entry",
       "reason": "Security minimums/overrides and archive test invocation use the root dependency/test entrypoint.",
       "plan": "move-to-extension",
-      "planReason": "Retain the sharp range change (^0.34.5 excludes floor 0.35.5), ip-address@10 override (express-rate-limit pins 10.1.0), and mermaid>katex override (Mermaid requires ^0.16.47, excluding floor 0.18.2); dompurify ^3.3.3, esbuild ^0.28.0, mermaid ^11.13.0, vite ^8.0.0 and uuid ^14.0.0 already allow their patched floors and their raised minimums can be dropped with the floor enforced; tsx ^4.21.0 also allows 4.23.15, so its raised minimum can be dropped while the all-resolved esbuild floor forces an updated tsx resolution (upstream tsx 4.21.0 locks esbuild 0.27.7); zod@4 override is range-redundant (^4.0.0 peers allow 4.6.7) but has no floor entry, so dropping it requires a reviewed new floor or an explicit decision to accept that gap; move the fork archive test invocation to bac CI.",
-      "added": 14,
-      "removed": 9,
-      "digest": "fb1d626ee3f7b3cfaa5d4b7ba1883268a9b4197e154d6984a250d9fc8d99e994"
+      "planReason": "Retain the sharp range change (^0.34.5 excludes floor 0.35.5), the i18next range change (^25.8.18 excludes floor 26.3.4, and no 25.x release carries the fix; drop it when upstream requires 26.3.4 or later), ip-address@10 override (express-rate-limit pins 10.1.0), and mermaid>katex override (Mermaid requires ^0.16.47, excluding floor 0.18.2); dompurify ^3.3.3, esbuild ^0.28.0, mermaid ^11.13.0, vite ^8.0.0 and uuid ^14.0.0 already allow their patched floors and their raised minimums can be dropped with the floor enforced; tsx ^4.21.0 also allows 4.23.15, so its raised minimum can be dropped while the all-resolved esbuild floor forces an updated tsx resolution (upstream tsx 4.21.0 locks esbuild 0.27.7); zod@4 override is range-redundant (^4.0.0 peers allow 4.6.7) but has no floor entry, so dropping it requires a reviewed new floor or an explicit decision to accept that gap; move the fork archive test invocation to bac CI.",
+      "added": 15,
+      "removed": 10,
+      "digest": "836215776fad16f2b74ea4fa7c6eb0a6ef02d629e1955408800a51a2c8fa4602"
     },
     {
       "path": "pnpm-lock.yaml",
@@ -108,8 +108,8 @@
       "reason": "Derived root npm resolutions preserve restored transitive security fixes.",
       "plan": "keep",
       "planReason": "Use targeted pnpm updates, frozen consistency and all-resolved-version floor checks instead of pinning a textual digest.",
-      "added": 672,
-      "removed": 927,
+      "added": 681,
+      "removed": 938,
       "digest": null
     },
     {
