@@ -25,7 +25,7 @@ jobs:
         include:
           - source: upstream-baseline
             repository: tony1223/better-agent-terminal
-            ref: 07e80f56275075195d05d58cf67a208934874557
+            ref: 7a8962e6c27055edeefe08f3ab92c78ad084b9d6
             # At this revision the result of this test on Linux depends on timing in
             # the code under test, so the baseline job does not run it. Decide again
             # whenever ref changes: docs/design/pm-runtime-offline-verification.md.

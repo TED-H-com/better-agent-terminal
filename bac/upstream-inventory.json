@@ -66,7 +66,7 @@
       "planReason": "Offer bounded head/history loading upstream and extract remaining adapter code into own files if declined.",
       "added": 50,
       "removed": 22,
-      "digest": "5727c12eb44c3d1a3ec91ddc2359f19a889e0ff7cf31033df51d01ddf56ed4d5"
+      "digest": "5b08029b3d74ab36b0b25b4d1864843c1349d9e8b983dffad7426ab4abc9744e"
     },
     {
       "path": "node-sidecar/src/lib/state.mjs",
@@ -99,7 +99,7 @@
       "planReason": "Retain the sharp range change (^0.34.5 excludes floor 0.35.5), ip-address@10 override (express-rate-limit pins 10.1.0), and mermaid>katex override (Mermaid requires ^0.16.47, excluding floor 0.18.2); dompurify ^3.3.3, esbuild ^0.28.0, mermaid ^11.13.0, vite ^8.0.0 and uuid ^14.0.0 already allow their patched floors and their raised minimums can be dropped with the floor enforced; tsx ^4.21.0 also allows 4.23.15, so its raised minimum can be dropped while the all-resolved esbuild floor forces an updated tsx resolution (upstream tsx 4.21.0 locks esbuild 0.27.7); zod@4 override is range-redundant (^4.0.0 peers allow 4.6.7) but has no floor entry, so dropping it requires a reviewed new floor or an explicit decision to accept that gap; move the fork archive test invocation to bac CI.",
       "added": 14,
       "removed": 9,
-      "digest": "c31f44399bc8c45cc37db76d7fefe06bbdf8b2a572a9a76fab31396707cf8094"
+      "digest": "fb1d626ee3f7b3cfaa5d4b7ba1883268a9b4197e154d6984a250d9fc8d99e994"
     },
     {
       "path": "pnpm-lock.yaml",
@@ -116,12 +116,12 @@
       "path": "renderer/src/components/CodexAgentPanel.tsx",
       "kind": "legacy-patch",
       "feature": "archive paging and Codex resume transport",
-      "reason": "Panel owns before cursor, older-history loading and resume return handling.",
-      "plan": "upstream-as-fix",
-      "planReason": "Offer Codex paging UI upstream alongside bounded host history, then remove the fork delta when equivalent behavior lands.",
+      "reason": "Panel owns the rollout before cursor, older-history loading and resume return handling for hosts that do not advertise their own scrollback; the button is hidden once a host supplies its history key.",
+      "plan": "drop-when-upstream-has-it",
+      "planReason": "Upstream v3.2.22 pages earlier rows from a host-owned index. Remove this delta once the host feeds the whole rollout into that index in bounded memory.",
       "added": 29,
       "removed": 2,
-      "digest": "31114ca31871a155fbe57676a47854dda31838c1af1ee67d1c8e995b94eb424f"
+      "digest": "33d1564e967a5aeeee75992d92974a2b35ac70c085cbeede12031d5f3afc6da0"
     },
     {
       "path": "src-tauri/Cargo.lock",
@@ -143,7 +143,7 @@
       "planReason": "Retain dependency/module registration and GLib patch until GTK supports fixed glib; move PM-only libc to an own crate when runtime extraction permits.",
       "added": 12,
       "removed": 0,
-      "digest": "7b9d3c3c635583201d40f01a705f1ed0b788068303e062eb643bd5ba15e1014e",
+      "digest": "07b207e2b7aebadc16fe80d4292758bba88a8de53deef692b3d91e80797f9b86",
       "hooks": [
         "host-dependency"
       ]
@@ -194,7 +194,7 @@
       "planReason": "Move PM contracts behind bac capability routing and offer generic payload capping upstream; resolve compatibility before retaining the current claude:get-pm-runtime and remote:payload-too-large additions.",
       "added": 33,
       "removed": 0,
-      "digest": "ed015c19ffd27e16c7acd4a5e10aad49469646615704c06ddebe506ca38670a2"
+      "digest": "a51f960d0156bcbcf163a03ba36718a9edd7ad0224e2bd0c661ce56d236feb5a"
     },
     {
       "path": "src-tauri/src/codex_app_server.rs",
@@ -205,7 +205,7 @@
       "planReason": "Extract input identity, history conversion and their tests to own modules, leaving small runtime lifecycle hooks; preserve upstream Fast and stale-turn behavior.",
       "added": 387,
       "removed": 20,
-      "digest": "be9abda93cb65e57134d8c9b9b762fd1e7ade71ca4925575a5b1558ab06f267e"
+      "digest": "ec4ad1f274c9c78bf6ea54b76ff3f7f3ceafc58ba940c64e55f48148777aed08"
     },
     {
       "path": "src-tauri/src/commands/claude.rs",
@@ -216,7 +216,7 @@
       "planReason": "Extract fork routing adapters and keep only bounded-read calls and explicit session-owner dispatch hooks.",
       "added": 36,
       "removed": 16,
-      "digest": "c13236548b555da945422c1aa6abddf0a163481ebb0d39d1ae2955eec82959f4"
+      "digest": "40a68812cfdcffdc1405a2358a5e0fdf92354aeec460e2c6df355b1a22261ef3"
     },
     {
       "path": "src-tauri/src/commands/profile.rs",
@@ -241,7 +241,7 @@
       "planReason": "Retain minimal module/startup wiring and add bac-hook markers in a later reviewed change.",
       "added": 3,
       "removed": 0,
-      "digest": "e5b9af62b7ccd8f80ff85c8bbe4ca0b85a09ff8a602271b5ecf74436b480eb64"
+      "digest": "f94dd9ab17106180125a40eafccc7fa69ebc12fabe920055dfd35e0af3aa614d"
     },
     {
       "path": "src-tauri/src/remote_server.rs",
@@ -252,7 +252,7 @@
       "planReason": "Separate PM bac routing and logger hooks from generic transport fixes, offer the latter upstream, and retain only lifecycle calls after compatibility review.",
       "added": 275,
       "removed": 31,
-      "digest": "047b4162085552d5742655198b69c1ba55fb66976392604e48e9cd96f1bafd58",
+      "digest": "1c1b84142c2eebbb5101449d609f532e21115d5492c5f0d8966989f8d46ad24d",
       "hooks": [
         "host-module",
         "host-connection",
@@ -284,10 +284,10 @@
       "feature": "archive paging and Codex resume transport",
       "reason": "Existing source-shape assertion accepts the additive before cursor return type.",
       "plan": "drop-when-upstream-has-it",
-      "planReason": "Drop this assertion delta when upstream adopts the corresponding Codex paging return shape.",
+      "planReason": "Drop this assertion delta together with the panel's rollout cursor, once the host feeds upstream's history index.",
       "added": 1,
       "removed": 1,
-      "digest": "fe4b3dbad68bc9df95eb5cc8d74a2d6eef4d6563d020f2c7d78b80ac4ab68e8f"
+      "digest": "425c040110447dad4dfa6f99d617dab469850f1ddf39b03b74a9f7e127f84104"
     },
     {
       "path": "tests/transcript-window.test.ts",

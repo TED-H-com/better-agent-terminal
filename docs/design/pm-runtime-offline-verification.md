@@ -19,7 +19,7 @@ When the workflow was added on 2026-10-11, the baseline was
 separate from the four feature commits `04d76a7`, `a1ee88e`, `dc203ad`, and
 `c397fd7`; the commit that added the workflow did not rewrite those commits or
 update any main branch. The baseline moved to upstream v3.2.18 when the fork
-was synchronized with that release.
+was synchronized with that release, and to v3.2.22 with the following one.
 
 Pushes to `main` and pull-request updates run verification. The workflow has no manual trigger:
 code scanning reports one as a cache-poisoning risk for this job, which builds and runs a checkout
@@ -89,7 +89,8 @@ gives a stream a login deadline of 100 ms while a peer writes one byte every
 20 ms, and first expects a read to end with `TimedOut`.
 
 At upstream v3.2.18 the result of this test on Linux depends on timing in the
-code under test. `DeadlineTcpStream::read` sets the socket's receive timeout to
+code under test, and v3.2.22 has the same read and the same test, so the
+decision below stands for that base. `DeadlineTcpStream::read` sets the socket's receive timeout to
 the time that is left until the deadline and returns what the socket returns.
 When that socket timeout expires before the next byte arrives, Linux reports
 `EAGAIN`, which Rust returns as `WouldBlock`. `TimedOut` comes only from the
