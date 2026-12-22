@@ -11,7 +11,7 @@
       "received": 1,
       "schema": "bat_input_state_v1"
     },
-    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream v3.2.18 omits inputState."
+    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream omits inputState."
   },
   {
     "id": "native-input-state-02",
@@ -25,7 +25,7 @@
       "received": 1,
       "schema": "bat_input_state_v1"
     },
-    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream v3.2.18 omits inputState."
+    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream omits inputState."
   },
   {
     "id": "native-input-state-03",
@@ -39,7 +39,7 @@
       "received": 1,
       "schema": "bat_input_state_v1"
     },
-    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream v3.2.18 omits inputState."
+    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream omits inputState."
   },
   {
     "id": "native-input-state-04",
@@ -53,7 +53,7 @@
       "received": 1,
       "schema": "bat_input_state_v1"
     },
-    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream v3.2.18 omits inputState."
+    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream omits inputState."
   },
   {
     "id": "native-input-state-05",
@@ -67,7 +67,7 @@
       "received": 1,
       "schema": "bat_input_state_v1"
     },
-    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream v3.2.18 omits inputState."
+    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream omits inputState."
   },
   {
     "id": "native-input-state-06",
@@ -81,7 +81,7 @@
       "received": 1,
       "schema": "bat_input_state_v1"
     },
-    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream v3.2.18 omits inputState."
+    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream omits inputState."
   },
   {
     "id": "native-input-state-07",
@@ -95,7 +95,7 @@
       "received": 1,
       "schema": "bat_input_state_v1"
     },
-    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream v3.2.18 omits inputState."
+    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream omits inputState."
   },
   {
     "id": "native-input-state-08",
@@ -109,7 +109,7 @@
       "received": 1,
       "schema": "bat_input_state_v1"
     },
-    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream v3.2.18 omits inputState."
+    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream omits inputState."
   },
   {
     "id": "native-input-state-09",
@@ -123,7 +123,7 @@
       "received": 0,
       "schema": "bat_input_state_v1"
     },
-    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream v3.2.18 omits inputState."
+    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream omits inputState."
   },
   {
     "id": "native-input-state-10",
@@ -137,7 +137,7 @@
       "received": 0,
       "schema": "bat_input_state_v1"
     },
-    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream v3.2.18 omits inputState."
+    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream omits inputState."
   },
   {
     "id": "native-input-state-11",
@@ -151,7 +151,7 @@
       "received": 0,
       "schema": "bat_input_state_v1"
     },
-    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream v3.2.18 omits inputState."
+    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream omits inputState."
   },
   {
     "id": "native-input-state-12",
@@ -165,7 +165,7 @@
       "received": 1,
       "schema": "bat_input_state_v1"
     },
-    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream v3.2.18 omits inputState."
+    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream omits inputState."
   },
   {
     "id": "native-input-state-13",
@@ -179,7 +179,7 @@
       "received": 1,
       "schema": "bat_input_state_v1"
     },
-    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream v3.2.18 omits inputState."
+    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream omits inputState."
   },
   {
     "id": "native-input-state-14",
@@ -193,7 +193,7 @@
       "received": 1,
       "schema": "bat_input_state_v1"
     },
-    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream v3.2.18 omits inputState."
+    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream omits inputState."
   },
   {
     "id": "native-input-state-15",
@@ -207,7 +207,7 @@
       "received": 1,
       "schema": "bat_input_state_v1"
     },
-    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream v3.2.18 omits inputState."
+    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream omits inputState."
   },
   {
     "id": "native-input-state-16",
@@ -221,7 +221,7 @@
       "received": 1,
       "schema": "bat_input_state_v1"
     },
-    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream v3.2.18 omits inputState."
+    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream omits inputState."
   },
   {
     "id": "native-input-state-17",
@@ -235,7 +235,7 @@
       "received": 1,
       "schema": "bat_input_state_v1"
     },
-    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream v3.2.18 omits inputState."
+    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream omits inputState."
   },
   {
     "id": "native-input-state-18",
@@ -249,7 +249,7 @@
       "received": 1,
       "schema": "bat_input_state_v1"
     },
-    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream v3.2.18 omits inputState."
+    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream omits inputState."
   },
   {
     "id": "native-input-state-19",
@@ -263,7 +263,7 @@
       "received": 1,
       "schema": "bat_input_state_v1"
     },
-    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream v3.2.18 omits inputState."
+    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream omits inputState."
   },
   {
     "id": "native-input-state-20",
@@ -277,7 +277,7 @@
       "received": 1,
       "schema": "bat_input_state_v1"
     },
-    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream v3.2.18 omits inputState."
+    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream omits inputState."
   },
   {
     "id": "native-input-state-21",
@@ -291,7 +291,133 @@
       "received": 1,
       "schema": "bat_input_state_v1"
     },
-    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream v3.2.18 omits inputState."
+    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream omits inputState."
+  },
+  {
+    "id": "native-input-state-22",
+    "path": "/codex-history/clients/0/received/2/args/1/inputState",
+    "upstream": {
+      "$missing": true
+    },
+    "fork": {
+      "epoch": "<input-epoch-0>",
+      "pending": 0,
+      "received": 0,
+      "schema": "bat_input_state_v1"
+    },
+    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream omits inputState."
+  },
+  {
+    "id": "native-input-state-23",
+    "path": "/codex-history/clients/0/received/2/params/meta/inputState",
+    "upstream": {
+      "$missing": true
+    },
+    "fork": {
+      "epoch": "<input-epoch-0>",
+      "pending": 0,
+      "received": 0,
+      "schema": "bat_input_state_v1"
+    },
+    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream omits inputState."
+  },
+  {
+    "id": "native-input-state-24",
+    "path": "/codex-history/clients/0/received/5/args/1/inputState",
+    "upstream": {
+      "$missing": true
+    },
+    "fork": {
+      "epoch": "<input-epoch-0>",
+      "pending": 1,
+      "received": 1,
+      "schema": "bat_input_state_v1"
+    },
+    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream omits inputState."
+  },
+  {
+    "id": "native-input-state-25",
+    "path": "/codex-history/clients/0/received/5/params/meta/inputState",
+    "upstream": {
+      "$missing": true
+    },
+    "fork": {
+      "epoch": "<input-epoch-0>",
+      "pending": 1,
+      "received": 1,
+      "schema": "bat_input_state_v1"
+    },
+    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream omits inputState."
+  },
+  {
+    "id": "native-input-state-26",
+    "path": "/codex-history/clients/0/received/7/args/1/inputState",
+    "upstream": {
+      "$missing": true
+    },
+    "fork": {
+      "epoch": "<input-epoch-0>",
+      "pending": 0,
+      "received": 1,
+      "schema": "bat_input_state_v1"
+    },
+    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream omits inputState."
+  },
+  {
+    "id": "native-input-state-27",
+    "path": "/codex-history/clients/0/received/7/params/meta/inputState",
+    "upstream": {
+      "$missing": true
+    },
+    "fork": {
+      "epoch": "<input-epoch-0>",
+      "pending": 0,
+      "received": 1,
+      "schema": "bat_input_state_v1"
+    },
+    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream omits inputState."
+  },
+  {
+    "id": "native-input-state-28",
+    "path": "/codex-history/clients/0/received/9/args/1/inputState",
+    "upstream": {
+      "$missing": true
+    },
+    "fork": {
+      "epoch": "<input-epoch-0>",
+      "pending": 0,
+      "received": 1,
+      "schema": "bat_input_state_v1"
+    },
+    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream omits inputState."
+  },
+  {
+    "id": "native-input-state-29",
+    "path": "/codex-history/clients/0/received/9/params/meta/inputState",
+    "upstream": {
+      "$missing": true
+    },
+    "fork": {
+      "epoch": "<input-epoch-0>",
+      "pending": 0,
+      "received": 1,
+      "schema": "bat_input_state_v1"
+    },
+    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream omits inputState."
+  },
+  {
+    "id": "native-input-state-30",
+    "path": "/codex-history/clients/0/received/15/result/meta/inputState",
+    "upstream": {
+      "$missing": true
+    },
+    "fork": {
+      "epoch": "<input-epoch-0>",
+      "pending": 0,
+      "received": 1,
+      "schema": "bat_input_state_v1"
+    },
+    "reason": "Compatibility debt: fork exposes its native input identity and acceptance counters in upstream session metadata; upstream omits inputState."
   },
   {
     "id": "codex-history-cursor-01",
@@ -2092,6 +2218,30 @@
   {
     "id": "host-capability-86",
     "path": "/workspace/clients/1/received/0/capabilities/bac",
+    "upstream": {
+      "$missing": true
+    },
+    "fork": {
+      "protocol": "bac/1",
+      "minor": 0
+    },
+    "reason": "Opt-in host contracts advertise only the constant bac/1 minor 0 capability in every successful version 2 authentication result; identity and features require bac:hello."
+  },
+  {
+    "id": "host-capability-87",
+    "path": "/codex-history/clients/0/received/0/capabilities/bac",
+    "upstream": {
+      "$missing": true
+    },
+    "fork": {
+      "protocol": "bac/1",
+      "minor": 0
+    },
+    "reason": "Opt-in host contracts advertise only the constant bac/1 minor 0 capability in every successful version 2 authentication result; identity and features require bac:hello."
+  },
+  {
+    "id": "host-capability-88",
+    "path": "/history-probes/clients/0/received/0/capabilities/bac",
     "upstream": {
       "$missing": true
     },

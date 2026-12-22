@@ -122,9 +122,11 @@ retained. Client-initiated teardown is outside the observation window; late
 unsolicited frames are observed for 300 ms after each scenario.
 
 `normalization-rules.json` lists the field paths used by `normalize.mjs`:
-owned tokens and scratch prefixes, generated context/message/input-epoch IDs,
-specific timestamp/duration fields, and the validated random WebSocket accept
-value. Identity maps preserve repeated references. Only the epoch inside
+owned tokens and scratch prefixes, generated context/message/input-epoch IDs
+and history keys, specific timestamp/duration fields, and the validated random
+WebSocket accept value. Identity maps preserve repeated references. A history
+key is renamed in a request only when the server issued it, and the text of a
+history detail reply only when it holds one whole row. Only the epoch inside
 `inputState` is normalized; its presence, schema, counters and extra fields are
 still compared. Numeric timing fields preserve null and nonnumeric values.
 There is no blanket timestamp, path, PID, revision or unknown-field removal.
@@ -179,7 +181,10 @@ parameter types, 64 MiB decompressed inbound limit, profile listing/open/status/
 close/scoping, workspace save/load and second-client ordered broadcasts,
 concurrent rejected saves, filesystem/Git operations, agent catalogs and unknown
 session probes, one fake start/send per Claude and Codex runtime, Codex live
-history attachment, retained PM start/resume/send rejection, a 5 MiB outbound
+history attachment, the paged history of v3.2.22 (the probe flag, pages, one
+whole-row detail, the stale and unavailable errors, the positional forms and
+the `agent:` alias, with and without a live fake Codex session, and the audio
+argument of a send), retained PM start/resume/send rejection, a 5 MiB outbound
 workspace event/result, 64-connection limit, and 128-concurrent-invoke limit.
 The last uses owned FIFOs to block 128 readers, followed by a ping barrier and
 a deterministic busy response; teardown terminates the blocked server threads.
@@ -199,6 +204,10 @@ Not covered in round 1:
 - Disk-backed Codex history paging and explicit `historyBefore` requests: the
   fake has no rollout file. The suite measures additive `before`/`hasMore` on
   live attachment, not paging correctness or large `claude:history` events.
+- Rows the host has moved out of memory and rows too large for a page: the
+  fake turn leaves three small rows, so no page is read from the host's history
+  file and no row is replaced by a preview. Upstream's own Rust tests cover
+  both, and they run on the merged tree.
 - Live PM launch, receipt integrity, sandboxing and validation of
   `pmRuntimeId`/`pmContextDigest` on a live PM producer. The fields are sent on an
   ordinary fake Codex request, where neither host changes behavior. The actual
@@ -251,6 +260,21 @@ its upstream and fork builds took 109.599 and 111.790 seconds. The second full r
 with both build receipts reporting `cached: true` (no Cargo rebuild). These are local debug-build measurements,
 not CI performance guarantees. No desktop build, full Rust unit suite, full
 sidecar suite, macOS/Windows run, live server or real model was exercised.
+
+## Measured after the v3.2.22 merge (2026-12-22)
+
+Upstream commit `7a8962e6c27055edeefe08f3ab92c78ad084b9d6` and the merged tree,
+both stamped `3.2.22`, ran 23 scenarios: the 21 above and two for the paged
+history that the release added. 610 upstream and 598 fork frames, 168
+differences matching 168 allowances, none unexplained and none stale. The 157
+earlier allowances matched unchanged. The 11 new ones are the two debts already
+recorded, at the paths of the new scenarios: the `bac` capability in two
+authentication results and `inputState` in nine session metadata objects. The
+replies to the probe flag, to pages and details, and the errors of the page
+channel are the same from both hosts.
+
+Three consecutive upstream-versus-upstream runs passed: 69 scenario
+comparisons, zero differences. The self-test passed with 34 checks.
 
 Exploration initially found client envelope/length-parser mistakes and a fixture
 import/preset mistake; those were fixed, not allowlisted. Time/ID/path fields were
