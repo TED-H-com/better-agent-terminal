@@ -44,6 +44,8 @@ Use a dedicated sync branch and retain review evidence outside the repository. T
    python3 scripts/verify-vendored-glib.py
    ```
 
+   `pnpm update` also rewrites the range of a direct dependency in `package.json`. Unless the range itself has to move, restore the manifest and run `pnpm install --lockfile-only`, which keeps the new resolution. Name a transitive package in a command of its own: named together with a direct dependency, it stays at its locked version.
+
    Substitute actual names/versions only where an update is needed. Both backport checks are required: the floor validates the exact version, local source and patch table, while the verifier validates source bytes. Never lower an advisory floor to represent a backport. Review every open entry and record its disposition.
 
    For Rust updates, follow [Raise a Rust dependency floor](#raise-a-rust-dependency-floor): compare the lock by parsed records, allow only the intended packages to differ, then require `--locked` resolution to pass.

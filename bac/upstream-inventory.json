@@ -31,8 +31,8 @@
       "reason": "Derived sidecar resolutions preserve the restored npm advisory fixes.",
       "plan": "keep",
       "planReason": "Regenerate with targeted pnpm updates and validate frozen consistency plus the floor after each upstream merge.",
-      "added": 98,
-      "removed": 67,
+      "added": 102,
+      "removed": 71,
       "digest": null
     },
     {
@@ -108,8 +108,8 @@
       "reason": "Derived root npm resolutions preserve restored transitive security fixes.",
       "plan": "keep",
       "planReason": "Use targeted pnpm updates, frozen consistency and all-resolved-version floor checks instead of pinning a textual digest.",
-      "added": 663,
-      "removed": 918,
+      "added": 672,
+      "removed": 927,
       "digest": null
     },
     {

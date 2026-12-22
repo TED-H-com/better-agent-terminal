@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "source": "Repository dependency alerts exported as of 2026-11-13; 150 records. Status reconciled on 2026-11-13.",
+  "source": "Repository dependency alerts exported as of 2026-12-22; 160 records. Status reconciled on 2026-12-22.",
   "packages": [
     {
       "package": "@hono/node-server",
@@ -148,12 +148,48 @@
       ]
     },
     {
+      "package": "cross-spawn",
+      "ecosystem": "npm",
+      "lockfiles": [
+        "node-sidecar/pnpm-lock.yaml",
+        "pnpm-lock.yaml"
+      ],
+      "minimum": "7.1.1",
+      "status": "enforced",
+      "advisories": [
+        {
+          "id": "GHSA-m6qr-m48x-3xhh",
+          "severity": "high",
+          "alerts": [
+            156,
+            157
+          ],
+          "firstPatched": "7.1.0",
+          "seedStates": [
+            "open"
+          ]
+        },
+        {
+          "id": "GHSA-w3gc-668g-rf8f",
+          "severity": "high",
+          "alerts": [
+            158,
+            159
+          ],
+          "firstPatched": "7.1.1",
+          "seedStates": [
+            "open"
+          ]
+        }
+      ]
+    },
+    {
       "package": "dompurify",
       "ecosystem": "npm",
       "lockfiles": [
         "pnpm-lock.yaml"
       ],
-      "minimum": "3.4.16",
+      "minimum": "3.5.0",
       "status": "enforced",
       "advisories": [
         {
@@ -234,6 +270,28 @@
           ]
         },
         {
+          "id": "GHSA-hrxw-jjj6-2g2j",
+          "severity": "high",
+          "alerts": [
+            155
+          ],
+          "firstPatched": "3.5.0",
+          "seedStates": [
+            "open"
+          ]
+        },
+        {
+          "id": "GHSA-qm7q-q8h9-jg8q",
+          "severity": "medium",
+          "alerts": [
+            154
+          ],
+          "firstPatched": "3.4.18",
+          "seedStates": [
+            "open"
+          ]
+        },
+        {
           "id": "GHSA-r47g-fvhr-h676",
           "severity": "medium",
           "alerts": [
@@ -278,7 +336,7 @@
           ]
         }
       ],
-      "reason": "One fixed advisory for this package records no first patched version; the floor is the highest first patched version among the others (3.4.16), and the resolved 3.4.17 exceeds it."
+      "reason": "One fixed advisory for this package records no first patched version; the floor is the highest first patched version among the others (3.5.0), and the resolved 3.5.1 exceeds it."
     },
     {
       "package": "esbuild",
@@ -1026,6 +1084,28 @@
           "firstPatched": "3.3.12",
           "seedStates": [
             "fixed"
+          ]
+        }
+      ]
+    },
+    {
+      "package": "papaparse",
+      "ecosystem": "npm",
+      "lockfiles": [
+        "pnpm-lock.yaml"
+      ],
+      "minimum": "5.7.1",
+      "status": "enforced",
+      "advisories": [
+        {
+          "id": "GHSA-2m3w-6mh6-8j3w",
+          "severity": "high",
+          "alerts": [
+            160
+          ],
+          "firstPatched": "5.7.1",
+          "seedStates": [
+            "open"
           ]
         }
       ]
