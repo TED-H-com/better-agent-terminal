@@ -1524,7 +1524,7 @@ fn downloads_are_refused_before_sign_in_from_other_origins_and_without_a_place()
     );
     assert!(matches!(
         rig.downloads.request(&rig.nav, BLOB, name, None),
-        Request::Failed(name) if name == "report.json"
+        Request::NoFolder(name) if name == "report.json"
     ));
     let nowhere = Downloads::new(None);
     assert!(matches!(
@@ -1543,6 +1543,80 @@ fn downloads_are_refused_before_sign_in_from_other_origins_and_without_a_place()
         rig.downloads.finish("http://127.0.0.1:31337/other", false),
         None
     );
+}
+
+#[test]
+fn the_downloads_go_to_the_platforms_folder_or_else_to_downloads_at_home() {
+    use download::folder;
+    let platform = PathBuf::from("/data/Téléchargements");
+    let home = PathBuf::from("/home/person");
+    // The platform names a folder: it is used as it is.
+    assert_eq!(
+        folder(Some(platform.clone()), Some(home.clone())),
+        Some(platform.clone())
+    );
+    assert_eq!(folder(Some(platform.clone()), None), Some(platform));
+    // It names none, as on Linux without `XDG_DOWNLOAD_DIR` in `user-dirs.dirs`.
+    assert_eq!(
+        folder(None, Some(home.clone())),
+        Some(home.join("Downloads"))
+    );
+    // No home directory either.
+    assert_eq!(folder(None, None), None);
+}
+
+#[test]
+fn a_download_without_a_platform_folder_is_saved_in_a_new_downloads_folder_at_home() {
+    let rig = Staged::new();
+    let home = rig.root.path().join("home");
+    fs::create_dir(&home).unwrap();
+    let staged = match rig.downloads.request(
+        &rig.nav,
+        BLOB,
+        Some(std::ffi::OsStr::new("report.json")),
+        download::folder(None, Some(home.clone())),
+    ) {
+        download::Request::Save(path) => path,
+        _ => panic!("not accepted"),
+    };
+    assert!(!home.join("Downloads").exists());
+    fs::write(&staged, "report").unwrap();
+    let saved = home.join("Downloads").join("report.json");
+    assert_eq!(
+        rig.downloads.finish(BLOB, true),
+        Some(download::Done::Saved(saved.clone()))
+    );
+    assert_eq!(fs::read(saved).unwrap(), b"report");
+    assert!(rig.stages().is_empty());
+}
+
+#[test]
+fn without_a_downloads_folder_the_notice_says_so_and_nothing_is_staged() {
+    use download::{folder, Done, Request};
+    let rig = Staged::new();
+    assert!(matches!(
+        rig.downloads.request(
+            &rig.nav,
+            BLOB,
+            Some(std::ffi::OsStr::new("report.json")),
+            folder(None, None)
+        ),
+        Request::NoFolder(name) if name == "report.json"
+    ));
+    assert!(rig.stages().is_empty());
+    let missing = Done::NoFolder("report.json".into());
+    let english = missing.notice(Some("en"));
+    assert_eq!(
+        english,
+        "No Downloads folder could be found, so “report.json” was not saved."
+    );
+    assert_eq!(missing.notice(None), english);
+    assert_eq!(missing.notice(Some("ja")), english);
+    assert_eq!(
+        missing.notice(Some("zh-TW")),
+        "找不到「下載」資料夾，因此沒有儲存「report.json」。"
+    );
+    assert!(missing.failed());
 }
 
 #[test]

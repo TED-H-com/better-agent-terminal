@@ -5,7 +5,7 @@
 //! exists and the label check in [`guard`] is the only layer that refuses the
 //! page's requests.
 use super::{
-    download::{Done, Downloads, Request as Download},
+    download::{folder, Done, Downloads, Request as Download},
     request, reserved,
     window::{blocked, follow, last_window, leave, Navigation},
     Controller, Reply, Windows,
@@ -171,7 +171,7 @@ fn builder<'a>(
         })
         .on_download(move |view, event| match event {
             DownloadEvent::Requested { url, destination } => {
-                let dir = view.path().download_dir().ok();
+                let dir = folder(view.path().download_dir().ok(), view.path().home_dir().ok());
                 match downloads.request(&saving, url.as_str(), destination.file_name(), dir) {
                     Download::Save(path) => {
                         *destination = path;
@@ -179,6 +179,10 @@ fn builder<'a>(
                     }
                     Download::Failed(name) => {
                         tell(&view, Done::Failed(name));
+                        false
+                    }
+                    Download::NoFolder(name) => {
+                        tell(&view, Done::NoFolder(name));
                         false
                     }
                     Download::Refused => false,

@@ -81,6 +81,14 @@ fn fit(stem: &str, suffix: &str, extension: &str) -> String {
     name
 }
 
+/// The person's Downloads folder: the one the platform names, or else
+/// `Downloads` in the home directory. Linux names one only when
+/// `user-dirs.dirs` has `XDG_DOWNLOAD_DIR`, which minimal installations lack.
+/// A missing folder is created when a download is delivered.
+pub(super) fn folder(platform: Option<PathBuf>, home: Option<PathBuf>) -> Option<PathBuf> {
+    platform.or_else(|| home.map(|home| home.join("Downloads")))
+}
+
 /// Creates a new directory below `staging` that nothing else has used,
 /// readable only by the person on Unix.
 fn stage(staging: &Path) -> io::Result<PathBuf> {
@@ -154,12 +162,15 @@ pub(super) enum Request {
     Refused,
     Save(PathBuf),
     Failed(String),
+    /// No Downloads folder is known.
+    NoFolder(String),
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Done {
     Saved(PathBuf),
     Failed(String),
+    NoFolder(String),
 }
 
 struct Pending {
@@ -185,9 +196,9 @@ impl Downloads {
         }
     }
 
-    /// Decides a download request. `dir` is the person's Downloads folder,
-    /// when the platform knows one. An accepted download is written into a
-    /// new directory of its own.
+    /// Decides a download request. `dir` is the person's Downloads folder
+    /// (see [`folder`]), when one is known. An accepted download is written
+    /// into a new directory of its own.
     pub(super) fn request(
         &self,
         navigation: &Mutex<Navigation>,
@@ -199,7 +210,10 @@ impl Downloads {
             return Request::Refused;
         }
         let name = safe_name(&suggested.unwrap_or_default().to_string_lossy());
-        let (Some(folder), Some(staging)) = (dir, self.staging.as_deref()) else {
+        let Some(folder) = dir else {
+            return Request::NoFolder(name);
+        };
+        let Some(staging) = self.staging.as_deref() else {
             return Request::Failed(name);
         };
         let Ok(mut pending) = self.pending.lock() else {
@@ -283,11 +297,17 @@ impl Done {
                 format!("The download of “{name}” failed. No file was saved.")
             }
             (Self::Failed(name), true) => format!("「{name}」下載失敗，沒有儲存任何檔案。"),
+            (Self::NoFolder(name), false) => {
+                format!("No Downloads folder could be found, so “{name}” was not saved.")
+            }
+            (Self::NoFolder(name), true) => {
+                format!("找不到「下載」資料夾，因此沒有儲存「{name}」。")
+            }
         }
     }
 
     pub(super) fn failed(&self) -> bool {
-        matches!(self, Self::Failed(_))
+        !matches!(self, Self::Saved(_))
     }
 }
 
