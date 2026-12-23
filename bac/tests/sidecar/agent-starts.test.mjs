@@ -11,6 +11,7 @@ import { createInterface } from 'node:readline'
 import { after, test } from 'node:test'
 
 import { PATIENCE_MS, call, closeAll, eventually, fake, runtime, shown, started, state, turn } from './harness.mjs'
+import { sessions } from '../../../node-sidecar/src/lib/state.mjs'
 
 after(closeAll)
 
@@ -77,6 +78,8 @@ async function openGate(t) {
 
 const startCall = (sessionId, options) => call('claude.startSession', { sessionId, options })
 const pending = () => runtime.__sessionsForTests().starting
+// What a start answers when its session was stopped before it began.
+const STOPPED = { ok: false, error: 'The session was stopped while it started.', code: 'agent_failed' }
 
 // No session runs, and no process of the agent is left.
 async function assertNothingRuns(agent, sessionId) {
@@ -220,5 +223,78 @@ test('a stop while a start is on its way answers at once and ends that start', a
 
   gate.go()
   assert.equal((await startCall(sessionId, options)).ok, true)
+  assert.equal(pending().size, 0)
+})
+
+test('a stop also ends the starts that wait behind another start of the session', async (t) => {
+  const gate = await openGate(t)
+  const agent = fake({ FAKE_ACP_HOLD: 'session/new', ...gate.env })
+  const sessionId = randomUUID()
+  const options = { cwd: agent.cwd, agentPreset: agent.preset }
+
+  const first = startCall(sessionId, options)
+  await gate.reached('session/new')
+  const second = startCall(sessionId, options)
+  // Both starts came before the stop: the session ends stopped.
+  const stopping = call('claude.stopSession', { sessionId })
+  gate.go()
+  const [one, two, stopped] = await Promise.all([first, second, stopping])
+
+  assert.deepEqual(stopped, { ok: true, existed: true })
+  assert.deepEqual([one.ok, one.code], [false, 'agent_failed'], JSON.stringify(one))
+  assert.deepEqual(two, STOPPED)
+  assert.equal(agent.pids().length, 1)
+  await assertNothingRuns(agent, sessionId)
+  assert.equal(pending().size, 0)
+})
+
+test('a session handed to another kind of agent is not started again by a start that waited', async (t) => {
+  const gate = await openGate(t)
+  const agent = fake({ FAKE_ACP_HOLD: 'session/new', ...gate.env })
+  const sessionId = randomUUID()
+  const options = { cwd: agent.cwd, agentPreset: agent.preset }
+
+  const first = startCall(sessionId, options)
+  await gate.reached('session/new')
+  const second = startCall(sessionId, options)
+  const handed = startCall(sessionId, { cwd: agent.cwd, agentPreset: 'claude-code' })
+  gate.go()
+  const [one, two, given] = await Promise.all([first, second, handed])
+
+  assert.equal(given.ok, true, JSON.stringify(given))
+  assert.deepEqual([one.ok, one.code], [false, 'agent_failed'], JSON.stringify(one))
+  assert.deepEqual(two, STOPPED)
+  // The session is the other agent's alone: nothing of it runs here.
+  assert.equal(runtime.ownsSession(sessionId), false)
+  assert.equal(sessions.has(sessionId), true)
+  assert.equal((await state(sessionId)).agent, undefined)
+  assert.equal(agent.pids().length, 1)
+  await eventually(() => agent.exited(agent.pids()[0]), 'the process of the first start ends')
+  assert.equal(pending().size, 0)
+  await call('claude.stopSession', { sessionId })
+})
+
+test('a start that comes after a stop runs, even while the start the stop ended is still on its way', async (t) => {
+  const gate = await openGate(t)
+  const agent = fake({ FAKE_ACP_HOLD: 'session/new', ...gate.env })
+  const sessionId = randomUUID()
+  const options = { cwd: agent.cwd, agentPreset: agent.preset }
+
+  const first = startCall(sessionId, options)
+  await gate.reached('session/new')
+  // In one turn, as the lines of one read: the stop, then a new start that has to wait for the
+  // first start to finish.
+  const stopping = call('claude.stopSession', { sessionId })
+  const second = startCall(sessionId, options)
+  assert.equal(pending().has(sessionId), true)
+  gate.go()
+  const [one, two, stopped] = await Promise.all([first, second, stopping])
+
+  assert.deepEqual(stopped, { ok: true, existed: true })
+  assert.deepEqual([one.ok, one.code], [false, 'agent_failed'], JSON.stringify(one))
+  assert.equal(two.ok, true, JSON.stringify(two))
+  assert.equal(two.alreadyLive, undefined)
+  assert.equal(agent.pids().length, 2)
+  assert.equal((await turn(sessionId, 'say:after the stop')).end.result, 'after the stop')
   assert.equal(pending().size, 0)
 })

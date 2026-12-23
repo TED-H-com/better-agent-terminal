@@ -30,9 +30,10 @@ const listings = new Set() // connections that only list sessions
 // The processes that are ending, by the conversation they had. A process that is to load a
 // conversation waits for them, so that two never have the same conversation open.
 const leaving = new Map()
-// The newest start of a session that has not finished, by session id. A start waits for the one
-// before it and then finds the session as that one left it, so that starts that arrive together,
-// as from two clients, are answered one after the other. A stop never waits for them.
+// The starts of a session that have not finished, by session id: the newest one, and how many stops
+// came while they were on their way. A start waits for the one before it and then finds the session
+// as that one left it, so that starts that arrive together, as from two clients, are answered one
+// after the other. A stop never waits for them; it ends those that came before it and still wait.
 const starting = new Map()
 
 const timeouts = { initialize: 30_000, session: 120_000, cancelGrace: 5_000 }
@@ -66,6 +67,9 @@ class SessionFailure extends Error {
     Object.assign(this, extra)
   }
 }
+
+// What a start answers when its session was stopped before the start finished.
+const stoppedWhileStarting = () => new SessionFailure('agent_failed', 'The session was stopped while it started.')
 
 const failed = (error) => ({
   ok: false,
@@ -663,7 +667,7 @@ function openSession(record, loadId) {
   const ready = handshake(record, connection, loadId).then(
     (outcome) => {
       connection.conversation = record.sdkSessionId
-      if (record.connection !== connection) throw new SessionFailure('agent_failed', 'The session was stopped while it started.')
+      if (record.connection !== connection) throw stoppedWhileStarting()
       if (loadId && !outcome.loaded && record.messages.length) {
         addMessage(record, 'system', `${agent.name} could not load the earlier conversation and continues in a new one.`)
       }
@@ -787,22 +791,38 @@ function forget(record) {
   remembered.set(record.sessionId, { agent: record.agent, options: record.options, permissionMode: record.permissionMode })
 }
 
+// A stop, or the session passing to another kind of agent, ends the starts of the session that wait
+// for an earlier one: they came before it.
+function endWaitingStarts(sessionId) {
+  const pending = starting.get(sessionId)
+  if (pending) pending.stops += 1
+}
+
 // The session id passes to another kind of agent.
 export function release(sessionId) {
+  endWaitingStarts(sessionId)
   const record = records.get(sessionId)
   if (record) forget(record)
   remembered.delete(sessionId)
 }
 
 async function begin(sessionId, options, loadId) {
-  // A start goes on once the earlier start of the session has finished, whatever that one answered;
-  // without one it goes on in the same turn of the event loop.
-  const earlier = starting.get(sessionId)
+  // A start goes on once the earlier start of the session has finished, whatever that one answered,
+  // unless a stop came meanwhile; without one it goes on in the same turn of the event loop.
+  let pending = starting.get(sessionId)
+  if (!pending) {
+    pending = { newest: null, stops: 0 }
+    starting.set(sessionId, pending)
+  }
+  const { newest: earlier, stops } = pending
   let finished
   const current = new Promise((resolve) => { finished = resolve })
-  starting.set(sessionId, current)
+  pending.newest = current
   try {
-    if (earlier) await earlier
+    if (earlier) {
+      await earlier
+      if (pending.stops !== stops) return failed(stoppedWhileStarting())
+    }
     const agent = agentForPreset(options.agentPreset) ?? records.get(sessionId)?.agent ?? remembered.get(sessionId)?.agent
     if (!agent) throw new Error('claude.startSession: this session does not belong to an agent that is run here')
     const existing = records.get(sessionId)
@@ -866,7 +886,7 @@ async function begin(sessionId, options, loadId) {
     }
   } finally {
     finished()
-    if (starting.get(sessionId) === current) starting.delete(sessionId)
+    if (pending.newest === current) starting.delete(sessionId)
   }
 }
 
@@ -920,6 +940,7 @@ export async function clientResume(params) {
 export async function stop(params) {
   const sessionId = params?.sessionId
   if (typeof sessionId !== 'string' || !sessionId) throw new Error('claude.stopSession: missing sessionId')
+  endWaitingStarts(sessionId)
   const record = records.get(sessionId)
   if (record) forget(record)
   return { ok: true, existed: Boolean(record) }
