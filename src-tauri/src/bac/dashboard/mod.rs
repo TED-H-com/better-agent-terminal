@@ -2,6 +2,7 @@
 mod choice;
 #[cfg(feature = "desktop")]
 pub(crate) mod desktop;
+mod download;
 mod launcher;
 #[cfg(test)]
 mod tests;

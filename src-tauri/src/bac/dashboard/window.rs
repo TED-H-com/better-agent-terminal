@@ -86,9 +86,7 @@ impl Navigation {
             return None;
         }
         let url = Url::parse(address).ok()?;
-        let own = url.scheme() == "http"
-            && url.host_str() == Some("127.0.0.1")
-            && url.port_or_known_default() == Some(port);
+        let own = at_central(&url, port);
         let accepted = matches!(url.scheme(), "https" | "http")
             && url.host().is_some()
             && url.username().is_empty()
@@ -96,6 +94,28 @@ impl Navigation {
             && url.as_str().len() <= ADDRESS_LIMIT
             && !own;
         accepted.then_some(url)
+    }
+
+    /// Whether the page may download `address`: after sign-in, an object URL
+    /// the page created or an `http` address of the central's own origin.
+    pub(super) fn download(&self, address: &str) -> bool {
+        let Some(port) = self.central() else {
+            return false;
+        };
+        let Ok(url) = Url::parse(address) else {
+            return false;
+        };
+        let inner = match url.scheme() {
+            "blob" => Url::parse(url.path()).ok(),
+            "http" => Some(url),
+            _ => None,
+        };
+        inner.is_some_and(|url| {
+            url.scheme() == "http"
+                && url.username().is_empty()
+                && url.password().is_none()
+                && at_central(&url, port)
+        })
     }
 
     pub(super) fn allow(&mut self, url: &Url) -> bool {
@@ -111,6 +131,11 @@ impl Navigation {
             }
             *self = Self::Handoff;
             return true;
+        }
+        // WebKitGTK asks to navigate to the object URL of a download before it
+        // starts the download. The page created that content itself.
+        if url.scheme() == "blob" {
+            return self.download(url.as_str());
         }
         let Some(port) = url.port().filter(|p| *p != 0) else {
             return false;
@@ -135,6 +160,10 @@ impl Navigation {
             _ => false,
         }
     }
+}
+
+fn at_central(url: &Url, port: u16) -> bool {
+    url.origin().ascii_serialization() == format!("http://127.0.0.1:{port}")
 }
 
 /// A page's request for a new window. It never gets one; an address that may

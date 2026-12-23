@@ -5,6 +5,7 @@
 //! exists and the label check in [`guard`] is the only layer that refuses the
 //! page's requests.
 use super::{
+    download::{Done, Downloads, Request as Download},
     request, reserved,
     window::{blocked, last_window, leave, Navigation},
     Controller, Reply, Windows,
@@ -16,11 +17,11 @@ use std::{
 };
 use tauri::{
     ipc::{Invoke, InvokeBody, Request},
-    webview::NewWindowResponse,
+    webview::{DownloadEvent, NewWindowResponse},
     AppHandle, Builder, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
     Wry,
 };
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 
 pub(crate) fn configure(builder: Builder<Wry>) -> Builder<Wry> {
     builder
@@ -135,8 +136,9 @@ fn builder<'a>(
     file: Url,
 ) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
     let navigation = Arc::new(Mutex::new(Navigation::File(file.clone())));
-    let state = navigation.clone();
+    let (state, saving) = (navigation.clone(), navigation.clone());
     let opener = app.clone();
+    let downloads = Downloads::default();
     WebviewWindowBuilder::new(app, label, WebviewUrl::External(file))
         .title("Dashboard")
         .inner_size(1180., 800.)
@@ -153,7 +155,53 @@ fn builder<'a>(
             });
             NewWindowResponse::Deny
         })
-        .on_download(|_, _| false)
+        .on_download(move |view, event| match event {
+            DownloadEvent::Requested { url, destination } => {
+                let dir = view.path().download_dir().ok();
+                match downloads.request(&saving, url.as_str(), destination.file_name(), dir) {
+                    Download::Save(path) => {
+                        *destination = path;
+                        true
+                    }
+                    Download::Failed(name) => {
+                        tell(&view, Done::Failed(name));
+                        false
+                    }
+                    Download::Refused => false,
+                }
+            }
+            DownloadEvent::Finished { url, success, .. } => {
+                if let Some(done) = downloads.finish(url.as_str(), success) {
+                    tell(&view, done);
+                }
+                true
+            }
+            _ => false,
+        })
+}
+
+// A native message beside the Dashboard window. Nothing is opened or run.
+fn tell(view: &tauri::Webview, done: Done) {
+    let app = view.app_handle();
+    let settings = crate::app_data::app_data_dir_opt(app)
+        .and_then(|dir| {
+            crate::commands::settings::settings_load_impl(&dir)
+                .ok()
+                .flatten()
+        })
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok());
+    let language = settings.as_ref().and_then(|s| s.get("language")?.as_str());
+    let kind = if done.failed() {
+        MessageDialogKind::Error
+    } else {
+        MessageDialogKind::Info
+    };
+    app.dialog()
+        .message(done.notice(language))
+        .title("Dashboard")
+        .kind(kind)
+        .parent(&view.window())
+        .show(|_| {});
 }
 
 #[cfg(not(target_os = "linux"))]

@@ -970,3 +970,224 @@ fn a_new_window_request_hands_an_accepted_address_to_the_opener_once() {
     }
     assert_eq!(opened.borrow().as_slice(), ["https://example.com/pull/1"]);
 }
+
+const BLOB: &str = "blob:http://127.0.0.1:31337/0b6f0f3c-0000-4000-8000-000000000000";
+
+#[test]
+fn only_the_signed_in_dashboard_downloads_from_its_own_origin() {
+    let root = tempfile::tempdir().unwrap();
+    let file = Url::from_file_path(root.path().join("entry.html")).unwrap();
+    let handoff = Url::parse("http://127.0.0.1:31337/api/v1/browser-handoff").unwrap();
+    let accepted = [
+        BLOB,
+        "BLOB:http://127.0.0.1:31337/0b6f0f3c-0000-4000-8000-000000000000",
+        "http://127.0.0.1:31337/api/v1/reports/1",
+        "http://127.0.0.1:31337/dashboard/export.json?x=1",
+    ];
+    let mut nav = Navigation::File(file.clone());
+    for address in accepted {
+        assert!(!nav.download(address), "before sign-in: {address}");
+    }
+    assert!(nav.allow(&file));
+    for address in accepted {
+        assert!(!nav.download(address), "during sign-in: {address}");
+    }
+    assert!(nav.allow(&handoff));
+    for address in accepted {
+        assert!(nav.download(address), "{address}");
+    }
+    for address in [
+        "blob:http://127.0.0.1:31338/0b6f0f3c-0000-4000-8000-000000000000",
+        "blob:https://127.0.0.1:31337/0b6f0f3c-0000-4000-8000-000000000000",
+        "blob:http://localhost:31337/0b6f0f3c-0000-4000-8000-000000000000",
+        "blob:https://example.com/0b6f0f3c-0000-4000-8000-000000000000",
+        "blob:http://user@127.0.0.1:31337/0b6f0f3c-0000-4000-8000-000000000000",
+        "blob:null/0b6f0f3c-0000-4000-8000-000000000000",
+        "blob:file:///tmp/x",
+        "https://127.0.0.1:31337/api/v1/reports/1",
+        "http://127.0.0.1:31338/api/v1/reports/1",
+        "http://127.0.0.2:31337/api/v1/reports/1",
+        "http://[::1]:31337/api/v1/reports/1",
+        "http://user:pw@127.0.0.1:31337/api/v1/reports/1",
+        "https://example.com/file.json",
+        "data:application/json,{}",
+        "file:///etc/passwd",
+        "javascript:alert(1)",
+        "not a url",
+        "",
+    ] {
+        assert!(!nav.download(address), "{address}");
+    }
+}
+
+#[test]
+fn a_suggested_name_becomes_one_safe_file_name() {
+    use download::safe_name;
+    for (suggested, name) in [
+        ("report.json", "report.json"),
+        ("report-1-zh-TW.md", "report-1-zh-TW.md"),
+        ("../../etc/passwd", "passwd"),
+        ("..\\..\\Windows\\win.ini", "win.ini"),
+        ("dir/", "download"),
+        ("..", "download"),
+        ("...", "download"),
+        ("", "download"),
+        (" \t", "download"),
+        (".bashrc", "bashrc"),
+        ("...hidden.json", "hidden.json"),
+        ("a\u{0}b\nc\u{7f}d\u{1b}.json", "abcd.json"),
+        ("a:b*c?d\"e<f>g|h.txt", "a_b_c_d_e_f_g_h.txt"),
+        ("name. ", "name"),
+        ("報告 2026.json", "報告 2026.json"),
+    ] {
+        assert_eq!(safe_name(suggested), name, "{suggested:?}");
+    }
+    let long = format!("{}.json", "x".repeat(500));
+    let name = safe_name(&long);
+    assert_eq!(name.chars().count(), 200);
+    assert_eq!(name, format!("{}.json", "x".repeat(195)));
+    let wide = "é".repeat(500);
+    assert_eq!(safe_name(&wide), "é".repeat(200));
+}
+
+#[test]
+fn a_download_never_replaces_an_existing_file() {
+    use download::place;
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("Downloads");
+    let first = place(&dir, "report.json").unwrap();
+    assert!(dir.is_dir(), "a missing folder is created");
+    assert_eq!(first, dir.join("report.json"));
+    fs::write(&first, "one").unwrap();
+    let second = place(&dir, "report.json").unwrap();
+    assert_eq!(second, dir.join("report (1).json"));
+    fs::write(&second, "two").unwrap();
+    assert_eq!(
+        place(&dir, "report.json").unwrap(),
+        dir.join("report (2).json")
+    );
+    assert_eq!(fs::read_to_string(&first).unwrap(), "one");
+    fs::write(dir.join("notes"), "").unwrap();
+    assert_eq!(place(&dir, "notes").unwrap(), dir.join("notes (1)"));
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(root.path().join("absent"), dir.join("link.txt")).unwrap();
+        assert_eq!(place(&dir, "link.txt").unwrap(), dir.join("link (1).txt"));
+    }
+    let long = format!("{}.json", "x".repeat(195));
+    fs::write(dir.join(&long), "").unwrap();
+    let next = place(&dir, &long).unwrap();
+    let next = next.file_name().unwrap().to_str().unwrap();
+    assert_eq!(next, format!("{} (1).json", "x".repeat(191)));
+    assert_eq!(next.chars().count(), 200);
+    let blocked = root.path().join("file");
+    fs::write(&blocked, "").unwrap();
+    assert!(place(&blocked.join("Downloads"), "report.json").is_err());
+}
+
+#[test]
+fn downloads_are_saved_once_and_a_failure_leaves_no_file() {
+    use download::{Done, Downloads, Request};
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("Downloads");
+    let downloads = Downloads::default();
+    let suggested = Some(std::ffi::OsStr::new("report.json"));
+    let request = |nav: &std::sync::Mutex<Navigation>, address: &str, dir: Option<PathBuf>| {
+        downloads.request(nav, address, suggested, dir)
+    };
+    let file = Url::from_file_path(root.path().join("entry.html")).unwrap();
+    let before = std::sync::Mutex::new(Navigation::File(file));
+    assert!(matches!(
+        request(&before, BLOB, Some(dir.clone())),
+        Request::Refused
+    ));
+    let nav = std::sync::Mutex::new(signed_in());
+    assert!(matches!(
+        request(&nav, "https://example.com/x", Some(dir.clone())),
+        Request::Refused
+    ));
+    assert!(!dir.exists(), "a refused download creates nothing");
+    assert!(matches!(
+        request(&nav, BLOB, None),
+        Request::Failed(name) if name == "report.json"
+    ));
+
+    let Request::Save(first) = request(&nav, BLOB, Some(dir.clone())) else {
+        panic!("not accepted");
+    };
+    assert_eq!(first, dir.join("report.json"));
+    fs::write(&first, "{}").unwrap();
+    let other = format!("{BLOB}1");
+    let Request::Save(second) = request(&nav, &other, Some(dir.clone())) else {
+        panic!("not accepted");
+    };
+    assert_eq!(second, dir.join("report (1).json"));
+    assert_eq!(
+        downloads.finish(BLOB, true),
+        Some(Done::Saved(first.clone()))
+    );
+    assert_eq!(downloads.finish(BLOB, true), None, "reported once");
+    fs::write(&second, "partial").unwrap();
+    assert_eq!(
+        downloads.finish(&other, false),
+        Some(Done::Failed("report (1).json".into()))
+    );
+    assert!(!second.exists(), "no partial file stays");
+    assert_eq!(fs::read_to_string(&first).unwrap(), "{}");
+
+    let Request::Save(third) = request(&nav, BLOB, Some(dir.clone())) else {
+        panic!("not accepted");
+    };
+    assert_eq!(
+        downloads.finish(BLOB, true),
+        Some(Done::Failed("report (1).json".into())),
+        "success without a file is a failure"
+    );
+    assert!(!third.exists());
+    assert_eq!(
+        downloads.finish("http://127.0.0.1:31337/other", false),
+        None
+    );
+}
+
+#[test]
+fn the_download_notice_names_the_file_in_the_apps_language() {
+    use download::Done;
+    let path = Path::new("Downloads").join("report (1).json");
+    let saved = Done::Saved(path.clone());
+    let failed = Done::Failed("report.json".into());
+    let english = saved.notice(Some("en"));
+    assert!(english.contains("“report (1).json”") && english.contains(&path.display().to_string()));
+    assert_eq!(saved.notice(None), english);
+    assert_eq!(saved.notice(Some("ja")), english);
+    let chinese = saved.notice(Some("zh-TW"));
+    assert!(chinese.contains("「report (1).json」") && chinese.contains("下載"));
+    assert!(failed.notice(Some("en")).contains("failed"));
+    assert!(failed.notice(Some("zh-TW")).contains("下載失敗"));
+    assert!(failed.failed() && !saved.failed());
+}
+
+#[test]
+fn a_download_from_an_object_url_passes_navigation_only_after_sign_in() {
+    let root = tempfile::tempdir().unwrap();
+    let file = Url::from_file_path(root.path().join("entry.html")).unwrap();
+    let blob = Url::parse(BLOB).unwrap();
+    let mut nav = Navigation::File(file.clone());
+    assert!(!nav.allow(&blob));
+    assert!(nav.allow(&file));
+    assert!(!nav.allow(&blob));
+    assert!(nav.allow(&Url::parse("http://127.0.0.1:31337/api/v1/browser-handoff").unwrap()));
+    assert!(nav.allow(&blob));
+    for other in [
+        "blob:http://127.0.0.1:31338/0b6f0f3c-0000-4000-8000-000000000000",
+        "blob:https://example.com/0b6f0f3c-0000-4000-8000-000000000000",
+        "blob:null/0b6f0f3c-0000-4000-8000-000000000000",
+        "http://127.0.0.1:31337/api/v1/reports/1",
+    ] {
+        assert!(!nav.allow(&Url::parse(other).unwrap()), "{other}");
+    }
+    // The window stays confined to the Dashboard afterwards.
+    assert!(nav.allow(&Url::parse("http://127.0.0.1:31337/dashboard/").unwrap()));
+    assert!(!nav.allow(&Url::parse("http://127.0.0.1:31337/other").unwrap()));
+    assert!(nav.download(BLOB));
+}
