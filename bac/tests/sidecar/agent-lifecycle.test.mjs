@@ -3,11 +3,11 @@
 
 import * as assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 
-import { agents, call, closeAll, event, eventsOf, eventually, fake, mark, named, promptTurnId, runtime, shown, started, state, turn } from './harness.mjs'
+import { agents, call, closeAll, event, eventsOf, eventually, fake, fakeAgentPath, mark, named, promptTurnId, runtime, shown, started, state, turn } from './harness.mjs'
 import { HISTORY_PAGE_MAX_BYTES, HISTORY_RESPONSE_MAX_BYTES } from '../../../node-sidecar/src/lib/history-page.mjs'
 
 after(closeAll)
@@ -103,6 +103,35 @@ test('a reloaded session gets a new process that loads the same conversation', a
   const { end } = await turn(sessionId, 'say:still here')
   assert.equal(end.sdkSessionId, sdkSessionId)
   assert.deepEqual(shown((await state(sessionId)).messages).map((item) => Object.values(item)[0]), ['say:kept', 'kept', 'say:still here', 'still here'])
+})
+
+test('a stopped agent that runs under a launcher of its own goes with it, before its conversation is opened again', { skip: process.platform === 'win32' }, async () => {
+  // Installed agents are often a launcher that runs the program as its child. This launcher stays
+  // until the program ends, and the program takes its time to go when it is told to.
+  const agent = fake({ FAKE_ACP_SLOW_EXIT: '1200' })
+  const launcher = join(agent.dir, 'launcher.sh')
+  writeFileSync(launcher, '#!/bin/sh\n"$FAKE_NODE" "$FAKE_AGENT"\nstatus=$?\nexit $status\n', { mode: 0o755 })
+  agents.__setAgentLauncherForTests(agent.id, { command: launcher, args: [], env: { ...agent.launcher.env, FAKE_NODE: process.execPath, FAKE_AGENT: fakeAgentPath } })
+  const first = await started(agent)
+  await turn(first, 'say:kept')
+  const { sdkSessionId } = (await state(first)).meta
+  const [program] = agent.pids()
+
+  assert.deepEqual(await call('claude.stopSession', { sessionId: first }), { ok: true, existed: true })
+  const sessionId = randomUUID()
+  const resumed = await call('claude.resumeSession', { sessionId, sdkSessionId, options: { cwd: agent.cwd, agentPreset: agent.preset } })
+  assert.equal(resumed.found, true)
+  const [, next] = agent.pids()
+  // The program of the stopped session was gone before the next one was spoken to.
+  const log = agent.entries()
+  const gone = log.findIndex((entry) => entry.pid === program && entry.exit)
+  const spokenTo = log.findIndex((entry) => entry.pid === next)
+  assert.ok(gone !== -1 && gone < spokenTo, JSON.stringify(log.map((entry) => [entry.pid, entry.frame?.method ?? 'exit'])))
+  assert.throws(() => process.kill(program, 0), { code: 'ESRCH' })
+
+  assert.deepEqual(await call('claude.stopSession', { sessionId }), { ok: true, existed: true })
+  await eventually(() => runtime.__sessionsForTests().leaving.size === 0, 'the stopped session lets go of its conversation')
+  assert.throws(() => process.kill(next, 0), { code: 'ESRCH' })
 })
 
 test('an earlier conversation is continued in a new session with its timeline', async () => {

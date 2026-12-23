@@ -1,7 +1,7 @@
 // One Agent Client Protocol peer: a child process that speaks JSON-RPC 2.0 on its stdio, one frame
 // per line. The agent may also call us (permission prompts), so both directions carry requests.
 
-import { spawn as spawnChild } from 'node:child_process'
+import { spawn as spawnChild, spawnSync } from 'node:child_process'
 import { win32 } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 
@@ -10,8 +10,36 @@ import { warn } from '../lib/logger.mjs'
 const MAX_FRAME_CHARS = 64 * 1024 * 1024
 const STDERR_TAIL_CHARS = 4000
 const TERMINATE_GRACE_MS = 2000
+// After SIGKILL, how long the processes of an agent may take to be gone before they are given up on.
+const TREE_GONE_MS = 5000
+const TREE_POLL_MS = 25
 // After the process ends, how long its last output may still take to arrive on the pipes.
 const DRAIN_MS = 500
+
+const envValue = (env, name) => Object.entries(env).find(([key]) => key.toLowerCase() === name)?.[1]
+
+// Whether a process group still has a process in it. EPERM: it has one that is not ours to signal.
+// Group 0 would be the sidecar's own: it is never asked about or signalled.
+function groupAlive(group) {
+  if (!group) return false
+  try {
+    process.kill(-group, 0)
+    return true
+  } catch (error) {
+    return error?.code === 'EPERM'
+  }
+}
+
+function signalGroup(group, name) {
+  if (!group) return
+  try { process.kill(-group, name) } catch { /* none left */ }
+}
+
+// How Windows ends a process together with every process it started: { command, args }.
+export function treeKillCommand(pid, env = process.env) {
+  const root = envValue(env, 'systemroot') || 'C:\\Windows'
+  return { command: win32.join(root, 'System32', 'taskkill.exe'), args: ['/T', '/F', '/PID', String(pid)] }
+}
 
 // The characters cmd.exe acts on; a caret before one makes it plain.
 const CMD_SPECIAL = /([()\][%!^"`<>&|;, *?])/g
@@ -42,7 +70,7 @@ function quoteArgument(arg) {
 export function launchCommand(command, args = [], { platform = process.platform, env = process.env } = {}) {
   if (platform !== 'win32' || !/\.(?:cmd|bat)$/i.test(command)) return { command, args: [...args], windowsVerbatimArguments: false }
   const line = [caret(win32.normalize(command)), ...args.map((arg) => caret(caret(quoteArgument(arg))))].join(' ')
-  const shell = Object.entries(env).find(([name]) => name.toLowerCase() === 'comspec')?.[1] || 'cmd.exe'
+  const shell = envValue(env, 'comspec') || 'cmd.exe'
   return { command: shell, args: ['/d', '/s', '/c', `"${line}"`], windowsVerbatimArguments: true }
 }
 
@@ -70,6 +98,10 @@ export class AcpConnection {
     this.stderrTail = ''
     this.closing = false
     this.done = new Promise((resolve) => { this.resolveDone = resolve })
+    // The same exit, once the processes the agent started are gone as well (see endTree).
+    this.ended = new Promise((resolve) => { this.resolveEnded = resolve })
+    this.treeGone = false
+    this.group = 0
     // A process that cannot be started is a connection that ends at once: spawn() throws for some
     // causes and reports the others with an 'error' event, and both end here in finish().
     this.child = null
@@ -81,7 +113,11 @@ export class AcpConnection {
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,
         windowsVerbatimArguments: launch.windowsVerbatimArguments,
+        // Except on Windows the agent leads a process group of its own, so that what it started
+        // ends with it: an installed agent is often a launcher that runs the program as its child.
+        detached: process.platform !== 'win32',
       })
+      if (process.platform !== 'win32' && this.child.pid) this.group = this.child.pid
     } catch (error) {
       queueMicrotask(() => this.finish({ code: null, signal: null, error }))
       return
@@ -259,32 +295,108 @@ export class AcpConnection {
     } catch (handlerError) {
       warn(`[bac-agent] ${this.label}: exit handler failed: ${handlerError?.message ?? handlerError}`)
     }
+    this.endTree()
   }
 
-  // Ends the agent: closes its input, then terminates it if it is still there after the grace time.
-  // The returned promise resolves once the process is gone.
+  // What the agent started may outlive it. On Windows taskkill, when close() ran it, ends them.
+  // Elsewhere what is left of the agent's group is told to end, killed when the agent's grace time
+  // is over, and waited for. `ended` resolves when none is left, or when they do not go even then.
+  endTree() {
+    const gone = () => {
+      this.treeGone = true
+      clearTimeout(this.treeTimer)
+      this.resolveEnded(this.exit)
+    }
+    if (process.platform === 'win32') {
+      if (this.treeKill) this.treeKill.then(gone)
+      else gone()
+      return
+    }
+    const { group } = this
+    if (!group || !groupAlive(group)) return gone()
+    const since = this.closedAt ?? Date.now()
+    let killed = false
+    const check = () => {
+      if (!groupAlive(group)) return gone()
+      const waited = Date.now() - since
+      if (!killed && waited >= TERMINATE_GRACE_MS) {
+        killed = true
+        signalGroup(group, 'SIGKILL')
+      }
+      if (waited >= TERMINATE_GRACE_MS + TREE_GONE_MS) {
+        warn(`[bac-agent] ${this.label}: processes it started are still there after SIGKILL; they are no longer waited for`)
+        return gone()
+      }
+      this.treeTimer = setTimeout(check, TREE_POLL_MS)
+    }
+    signalGroup(group, 'SIGTERM')
+    check()
+  }
+
+  // Ends the agent: closes its input, then terminates it, with the processes it started, if it is
+  // still there after the grace time. Windows has no signal to ask with: there they are ended at
+  // once, as before. The returned promise resolves once they are all gone.
   close() {
-    if (this.exited) return this.done
-    if (!this.closing) {
-      this.closing = true
-      try { this.child?.stdin?.end() } catch { /* already closed */ }
+    if (this.exited || this.closing) return this.ended
+    this.closing = true
+    this.closedAt = Date.now()
+    try { this.child?.stdin?.end() } catch { /* already closed */ }
+    if (process.platform === 'win32') {
+      this.killTree()
+    } else {
       this.signal('SIGTERM')
       this.killTimer = setTimeout(() => this.signal('SIGKILL'), TERMINATE_GRACE_MS)
       this.killTimer.unref?.()
     }
-    return this.done
+    return this.ended
+  }
+
+  // Windows has no process groups: taskkill ends the agent with every process it started (/T).
+  killTree() {
+    const pid = this.child?.pid
+    if (!pid) return
+    this.treeKill = new Promise((resolve) => {
+      const directly = () => {
+        this.signal('SIGKILL')
+        resolve()
+      }
+      try {
+        const { command, args } = treeKillCommand(pid)
+        const killer = spawnChild(command, args, { windowsHide: true, stdio: 'ignore' })
+        killer.on('error', directly)
+        killer.on('exit', (code) => (code === 0 ? resolve() : directly()))
+      } catch {
+        directly()
+      }
+    })
   }
 
   // For the process exit path, where nothing asynchronous runs any more.
   killNow() {
-    if (this.exited) return
+    if (this.treeGone || !this.child?.pid) return
     this.closing = true
-    this.signal('SIGKILL')
+    if (process.platform !== 'win32') {
+      signalGroup(this.group, 'SIGKILL')
+      return
+    }
+    if (this.exited) return
+    const { command, args } = treeKillCommand(this.child.pid)
+    const result = spawnSync(command, args, { windowsHide: true, stdio: 'ignore', timeout: 5000 })
+    if (result.error || result.status !== 0) this.signal('SIGKILL')
   }
 
-  // A process that was not started has no process id, and nothing is signalled for it.
+  // A process that was not started has no process id, and nothing is signalled for it. Except on
+  // Windows the signal goes to the agent's whole group.
   signal(name) {
     if (!this.child?.pid) return
+    if (this.group) {
+      try {
+        process.kill(-this.group, name)
+        return
+      } catch (error) {
+        if (error?.code === 'ESRCH') return
+      }
+    }
     try { this.child.kill(name) } catch { /* already gone */ }
   }
 }

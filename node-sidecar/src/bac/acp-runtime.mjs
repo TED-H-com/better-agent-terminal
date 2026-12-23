@@ -561,6 +561,8 @@ function isDirectory(path) {
   }
 }
 
+// Ends a process of an agent, with those it started; its conversation is not opened again until
+// they are all gone.
 function endProcess(connection) {
   const { conversation } = connection
   const closed = connection.close()
@@ -659,6 +661,9 @@ function openSession(record, loadId) {
         throw new AcpError(`Method not found: ${method}`, -32601)
       },
       onExit: (exit) => {
+        // An agent that ended by itself may have left processes behind: until they are gone too,
+        // its conversation is not opened again (see endProcess).
+        if (!exit.expected) endProcess(connection)
         if (record.connection !== connection) return
         record.connection = null
         record.ready = null

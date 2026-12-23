@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-import { AcpConnection, AcpError, launchCommand } from '../../../node-sidecar/src/bac/acp-connection.mjs'
+import { AcpConnection, AcpError, launchCommand, treeKillCommand } from '../../../node-sidecar/src/bac/acp-connection.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const connectionModule = join(here, '..', '..', '..', 'node-sidecar', 'src', 'bac', 'acp-connection.mjs')
@@ -242,7 +242,7 @@ test('the end of an agent is reported with what comes last', { skip: process.pla
   }
 })
 
-test('the end of an agent does not wait for a process it left behind', { skip: process.platform === 'win32' }, async () => {
+test('the end of an agent does not wait for a process it left behind, and that process is ended after it', { skip: process.platform === 'win32' }, async () => {
   let left
   const { connection, exits } = peer(`
     lines.once('line', () => {
@@ -253,10 +253,12 @@ test('the end of an agent does not wait for a process it left behind', { skip: p
   try {
     await assert.rejects(connection.request('a'), { message: 'Peer ended (code 3)' })
     assert.deepEqual(exits.map((exit) => [exit.code, exit.expected]), [[3, false]])
-    process.kill(left, 0) // it is still there, and it still has the output
     assert.deepEqual([connection.child.stdout.destroyed, connection.child.stderr.destroyed], [true, true])
+    // The connection has ended once the process it left behind is gone too.
+    assert.deepEqual(await connection.close(), { code: 3, signal: null, error: null })
+    assert.throws(() => process.kill(left, 0), { code: 'ESRCH' })
   } finally {
-    if (left) process.kill(left, 'SIGKILL')
+    try { if (left) process.kill(left, 'SIGKILL') } catch { /* gone */ }
   }
 })
 
@@ -328,6 +330,12 @@ test('on Windows a .cmd or .bat program is started through cmd.exe, and each wor
   assert.deepEqual(windows('C:\\tools\\agy.exe', ['two words']), { command: 'C:\\tools\\agy.exe', args: ['two words'], windowsVerbatimArguments: false })
   assert.deepEqual(launchCommand('/opt/agy.cmd', ['two words'], { platform: 'linux', env }),
     { command: '/opt/agy.cmd', args: ['two words'], windowsVerbatimArguments: false })
+})
+
+test('on Windows an agent is ended by taskkill together with every process it started', () => {
+  assert.deepEqual(treeKillCommand(4242, { SystemRoot: 'D:\\Windows' }),
+    { command: 'D:\\Windows\\System32\\taskkill.exe', args: ['/T', '/F', '/PID', '4242'] })
+  assert.equal(treeKillCommand(7, {}).command, 'C:\\Windows\\System32\\taskkill.exe')
 })
 
 test('a program that is not there ends the connection with the cause', async () => {
