@@ -643,6 +643,8 @@ function createTauriHost(): BatAppAPI {
       // Resolves with the saved path, or null when the user cancels.
       downloadFile: (sourcePath: string) =>
         getInvoke()<string | null>('fs_download_file', { sourcePath }),
+      downloadAndOpenDocument: (sourcePath: string) =>
+        getInvoke()<string | null>('fs_download_file', { sourcePath, openDocument: true }),
       watch: (dirPath: string) => getInvoke()<boolean>('fs_watch', { dirPath }),
       unwatch: (dirPath: string) => getInvoke()<boolean>('fs_unwatch', { dirPath }),
       onChanged: (callback: (dirPath: string) => void) =>
@@ -978,7 +980,7 @@ function createTauriHost(): BatAppAPI {
             prompt: string,
             images?: string[],
             autoCompactWindow?: number | null,
-            clientMessage?: { id?: string; displayContent?: string; suppressUserEcho?: boolean },
+            clientMessage?: { id?: string; displayContent?: string; suppressUserEcho?: boolean; audioPaths?: string[] },
           ) => {
             const startedAt = performance.now()
             tauriDebugLog('[tauri:claude.sendMessage] start', {
@@ -996,6 +998,7 @@ function createTauriHost(): BatAppAPI {
                 clientMessageId: clientMessage?.id,
                 displayPrompt: clientMessage?.displayContent,
                 suppressUserEcho: clientMessage?.suppressUserEcho,
+                ...(clientMessage?.audioPaths?.length ? { audioPaths: clientMessage.audioPaths } : {}),
               })
               tauriDebugLog('[tauri:claude.sendMessage] end', {
                 sessionId,
@@ -1083,6 +1086,15 @@ function createTauriHost(): BatAppAPI {
               'claude_load_archived',
               { sessionId, offset, limit },
             )
+        }
+        if (key === 'probeSession') {
+          return async (sessionId: string) => getInvoke()<unknown>('claude_get_session_state', {
+            sessionId, probeOnly: true, agentPreset: await getAgentPresetForSession(sessionId),
+          })
+        }
+        if (key === 'remoteHistory') {
+          return (sessionId: string, key: string, before: number, limit: number, detail?: number) =>
+            getInvoke()<unknown>('claude_remote_history', { sessionId, key, before, limit, detail })
         }
         if (key === 'clearArchive') {
           return (sessionId: string) =>

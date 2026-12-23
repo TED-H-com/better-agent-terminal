@@ -1,4 +1,4 @@
-import { createBackoff, formatError } from '../utils/resume-recovery'
+import { createBackoff, formatError, isOversizedResponse, isRemoteHistoryGap, remoteHistoryCursor } from '../utils/resume-recovery'
 import { persistTranscriptArchive, readArchivePage, releaseArchivedSnapshots, resolveTranscriptPrompt, transcriptArchivePrefix, type ArchivePage } from '../utils/transcript-window'
 import { host, isTauri } from '../host-api'
 import { getClaudeModelPricing, type ClaudeModelPricing } from '../utils/claude-model-pricing'
@@ -6,7 +6,6 @@ import { useState, useEffect, useRef, useCallback, useMemo, Fragment, cloneEleme
 import { describePendingAction } from '../utils/attention'
 import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-import type { TFunction } from 'i18next'
 import type { ClaudeMessage, ClaudeSessionState, ClaudeToolCall } from '../types/claude-agent'
 import { isToolCall, normalizeMessageItem, normalizeMessageItems } from '../types/claude-agent'
 import { BoundedSeenIds, dedupeMessagesById } from '../utils/message-dedupe'
@@ -31,13 +30,15 @@ import { RemoteUploadConfirmDialog } from './RemoteUploadConfirmDialog'
 import { getHostUsageSnapshot, rateLimitsFromHostUsage, subscribeHostUsage } from '../utils/claude-usage-cache'
 import { displayNameForClaudeSelection } from '../utils/claude-model-presets'
 import { CODEX_MODELS, DEFAULT_CODEX_MODEL, codexModelValueForRow, groupCodexModelRows, splitCodexModelSelection, type CodexModelPickerRow } from '../utils/codex-models'
+import { codexAttachmentMode, prepareCodexAttachments } from '../utils/codex-attachments'
 import { shouldNavigateInputHistoryFromTextarea } from '../utils/input-history-navigation'
 import { buildSnippetContextPrompt, parseSnippetSlashCommand, type SnippetForContext } from '../utils/snippet-command'
 import { createToolRenderCache, getOrComputeToolRender, pruneToolRenderCache } from '../utils/tool-result-cache'
 import { useBatchedSubagentStreams } from '../utils/use-batched-subagent-streams'
 import { AgentFastModeCheckbox } from './AgentFastModeCheckbox'
 import { useRafBatchedString } from '../utils/use-raf-batched-string'
-import { translateRuntimeMessage } from '../utils/runtime-status-message'
+import { useAgentGitBranch } from '../utils/use-agent-git-branch'
+import { AgentLiveOutput, AgentTurnStatus, TaskElapsed, useAgentClock } from './AgentLiveOutput'
 import { agentSendResultError, isMissingSessionCwdError } from '../utils/agent-send-recovery'
 import { formatErrorMessage } from '../utils/error-message'
 import { dispatchWorkerCommand, parseWorkerSlashCommand } from '../utils/worker-command'
@@ -51,6 +52,7 @@ import { AgentFilePreview } from './AgentFilePreview'
 import { AgentToolInput } from './AgentToolInput'
 import { codexChangeDiffText, codexDiffLineClass, isCodexDiffChangeLine } from './CodexFileDiff.helpers'
 import { prepareSpecialToolResult } from './CodexAgentPanel.helpers'
+import { RemoteHistoryDetail } from './RemoteHistoryDetail'
 import { countTextLines } from '../utils/text-lines'
 import { SubagentTranscriptCache } from '../utils/subagent-transcript-cache'
 import { formatToolElapsed, toolRowLayout } from './CodexAgentPanel.helpers'
@@ -59,7 +61,7 @@ import { AgentToolRow } from './AgentToolRow'
 import type { AttachedFile, AttachedImage, CodexAccountEntry, CodexAgentPanelProps, MessageItem, ModelInfo, PendingAskUser, PendingPermission, SessionMeta, SessionSummary, SlashCommandInfo } from './CodexAgentPanel.types'
 import { CodexTodoChecklist } from './CodexTodoChecklist'
 import { ReasoningSummary } from './ReasoningSummary'
-import { bindPanelActiveEvent, usePanelActivation, usePanelActiveEffect, type PanelActivation } from '../utils/panel-activation'
+import { bindPanelActiveEvent, usePanelActivation, usePanelActiveEffect, usePanelVisibleEffect, type PanelActivation } from '../utils/panel-activation'
 import { prepareFilePickerResults, type FilePickerSearchEntry } from '../utils/file-picker-search'
 import { resolveToolImage, type GeneratedImage } from '../utils/agent-tool-image'
 
@@ -107,30 +109,6 @@ function abortResultError(result: unknown): string | null {
 // surfacing the raw "remote.invoke: not connected to remote server" string.
 function isRemoteDisconnectedError(message: string): boolean {
   return /not connected to remote server|remote\.invoke: connection closed/i.test(message)
-}
-
-function runtimeWaitingMessage(t: TFunction, meta: SessionMeta | null, isStreaming: boolean, now: number): string | null {
-  if (!isStreaming || !meta?.runtimeStatus) return null
-  const startedAt = typeof meta.runtimeStatusStartedAt === 'number' ? meta.runtimeStatusStartedAt : now
-  const elapsedMs = Math.max(0, now - startedAt)
-  const elapsed = elapsedMs >= 1000 ? ` (${Math.floor(elapsedMs / 1000)}s)` : ''
-  const translated = translateRuntimeMessage(t, meta.runtimeMessage)
-  if (meta.runtimeStatus === 'compacting') {
-    return `${translated || t('claude.runtimeStatus.compacting')}${elapsed}`
-  }
-  if (meta.runtimeStatus === 'waiting_for_api' && elapsedMs >= 8000) {
-    return `${translated || t('claude.runtimeStatus.waiting')}${elapsed}`
-  }
-  if (meta.runtimeStatus === 'starting' && elapsedMs >= 8000) {
-    return `${translated || t('claude.runtimeStatus.preparing')}${elapsed}`
-  }
-  if (meta.runtimeStatus === 'queued') {
-    return `${translated || t('claude.runtimeStatus.queued')}${elapsed}`
-  }
-  if (meta.runtimeStatus === 'reconnecting') {
-    return `${translated || t('claude.runtimeStatus.reconnecting')}${elapsed}`
-  }
-  return null
 }
 
 // Track sessions that have been started to prevent duplicate calls across
@@ -367,25 +345,16 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
   )
   const inputValueRef = useRef('')
   const [isStreaming, setIsStreaming] = useState(false)
-  const [runtimeWaitNow, setRuntimeWaitNow] = useState(() => Date.now())
   const [isInterrupted, setIsInterrupted] = useState(false)
-  // Turn liveness: when the turn started, when the LAST event (message, tool,
-  // stream delta, status) arrived, and a 1s ticker that drives the elapsed /
-  // quiet-time display. Answers "is the agent actually still doing anything?"
-  const [turnStartedAt, setTurnStartedAt] = useState<number | null>(null)
   const lastAgentEventAtRef = useRef<number>(Date.now())
-  const [turnNow, setTurnNow] = useState(() => Date.now())
   const noteAgentEvent = useCallback(() => {
     lastAgentEventAtRef.current = Date.now()
   }, [])
   const lastEscRef = useRef(0)
   const streamingTextStore = useRafBatchedString('', { activation })
   const streamingThinkingStore = useRafBatchedString('', { activation })
-  const streamingText = streamingTextStore.value
-  const streamingThinking = streamingThinkingStore.value
   const setStreamingText = streamingTextStore.reset
   const setStreamingThinking = streamingThinkingStore.reset
-  const [showThinking, setShowThinking] = useState(false)
   const [expandedTools, setExpandedTools] = useState<Set<string>>(new Set())
   const [autoExpandThinking, setAutoExpandThinking] = useState(false)
   const [sessionMeta, setSessionMeta] = useState<SessionMeta | null>(() => {
@@ -493,7 +462,6 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
   const [attachedImages, setAttachedImages] = useState<AttachedImage[]>([])
   const [attachedFiles, setAttachedFiles] = useState<AttachedFile[]>([])
   const [isDragOver, setIsDragOver] = useState(false)
-  const [gitBranch, setGitBranch] = useState<string | null>(null)
   const [showResumeList, setShowResumeList] = useState(false)
   const [resumeSessions, setResumeSessions] = useState<SessionSummary[]>([])
   const [resumeLoading, setResumeLoading] = useState(false)
@@ -621,48 +589,10 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
   const filePickerSearchRequestRef = useRef(0)
   const [filePickerPreview, setFilePickerPreview] = useState<string | null>(null)
   const filePickerInputRef = useRef<HTMLInputElement>(null)
-  const runtimeWaitMessage = useMemo(
-    () => runtimeWaitingMessage(t, sessionMeta, isStreaming, runtimeWaitNow),
-    [t, sessionMeta, isStreaming, runtimeWaitNow],
-  )
-  const runRuntimeWaitTicker = useCallback(() => {
-    if (!isStreaming || !sessionMeta?.runtimeStatus) return
-    setRuntimeWaitNow(Date.now())
-    const timer = window.setInterval(() => setRuntimeWaitNow(Date.now()), 1000)
-    return () => window.clearInterval(timer)
-  }, [isStreaming, sessionMeta?.runtimeStatus, sessionMeta?.runtimeStatusStartedAt])
-  usePanelActiveEffect(activation, runRuntimeWaitTicker)
-  // Track turn start + tick once a second while a turn is in flight so the
-  // elapsed / quiet-time readouts stay current.
-  useEffect(() => {
-    if (isStreaming) {
-      setTurnStartedAt(Date.now())
-      lastAgentEventAtRef.current = Date.now()
-      setTurnNow(Date.now())
-      return
-    }
-    setTurnStartedAt(null)
-  }, [isStreaming])
-  const runTurnTicker = useCallback(() => {
-    if (!isStreaming) return
-    setTurnNow(Date.now())
-    const timer = window.setInterval(() => setTurnNow(Date.now()), 1000)
-    return () => window.clearInterval(timer)
-  }, [isStreaming])
-  usePanelActiveEffect(activation, runTurnTicker)
-  const TURN_QUIET_WARN_SEC = 30
-  // While a permission prompt or ask-user question is pending, the agent is
-  // legitimately blocked waiting on the user — not stalled. Freeze the quiet
-  // timer (so it doesn't keep counting "no new events" while we wait) and
-  // suppress the stall warning until the user answers.
   const awaitingUser = !!(pendingPermission || pendingQuestion)
-  const turnElapsedSec = isStreaming && turnStartedAt
-    ? Math.max(0, Math.floor((turnNow - turnStartedAt) / 1000))
-    : 0
-  const turnQuietSec = isStreaming && !awaitingUser
-    ? Math.max(0, Math.floor((turnNow - lastAgentEventAtRef.current) / 1000))
-    : 0
-  const turnStalled = isStreaming && !awaitingUser && turnQuietSec >= TURN_QUIET_WARN_SEC
+  useEffect(() => {
+    if (isStreaming) lastAgentEventAtRef.current = Date.now()
+  }, [isStreaming])
   // Reset the quiet clock when the user finishes answering so the next turn
   // segment isn't instantly flagged as stalled by the time spent waiting.
   useEffect(() => {
@@ -695,7 +625,11 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
     archiveWriteQueueRef.current = pending
     return pending
   }, [])
+  const remoteHistoryKey = useRef<string | undefined>(undefined)
+  const [historyError, setHistoryError] = useState(false)
   const resetArchivePage = useCallback(() => {
+    remoteHistoryKey.current = undefined
+    setHistoryError(false)
     archiveRevisionRef.current++
     archiveRequestRef.current = null
     archiveWindowRef.current = { start: 0, end: 0, total: 0 }
@@ -704,6 +638,7 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
     setIsLoadingMore(false)
   }, [])
   const applyArchivePage = useCallback((page: ArchivePage<MessageItem>) => {
+    setHistoryError(false)
     const total = Math.max(page.total, archivedCountRef.current)
     archiveWindowRef.current = { start: page.start, end: page.end, total }
     archivedCountRef.current = total
@@ -713,6 +648,34 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
     setHasMoreArchived(page.start > 0 || (page.end === 0 && total > 0))
     setHasNewerArchived(page.end > 0 && page.end < total)
   }, [])
+
+  const adoptRemotePage = useCallback((page: { key: string; before: number }) => {
+    if (remoteHistoryKey.current !== page.key) {
+      resetArchivePage()
+      remoteHistoryKey.current = page.key
+      setLoadedArchive([])
+      archivedIdsRef.current.clear()
+      loadedFromArchiveRef.current = 0
+    }
+    archivedCountRef.current = page.before
+    const current = archiveWindowRef.current
+    setHasMoreArchived(current.end > 0 ? current.start > 0 : page.before > 0)
+    setHasNewerArchived(current.end > 0 && current.end < page.before)
+    setHistoryError(false)
+  }, [resetArchivePage])
+
+  const loadTranscriptPage = useCallback(async (offset: number, limit: number) => {
+    const key = remoteHistoryKey.current
+    if (!key) return host.claude.loadArchived(sessionId, offset, limit)
+    const total = archivedCountRef.current
+    if (limit === 0) return { total, messages: [], hasMore: total > 0 }
+    const before = Math.max(0, total - offset)
+    const page = await host.claude.remoteHistory(sessionId, key, before, limit)
+    if (remoteHistoryKey.current !== key || page.end !== before || !Number.isSafeInteger(page.start)
+      || page.start < 0 || page.start > before || (before && page.start === before)
+      || page.messages?.length !== before - page.start) throw new Error('Invalid remote history page')
+    return { ...page, total }
+  }, [sessionId])
 
   useEffect(() => () => {
     archiveRevisionRef.current++
@@ -755,7 +718,6 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
     }
   }, [])
   const messagesEndRef = useRef<HTMLDivElement>(null)
-  const streamingThinkingRef = useRef<HTMLDivElement>(null)
   const messagesContainerRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -810,6 +772,7 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
   // again — the panel reads as frozen on older output while the turn is still
   // streaming. Keep re-scrolling until the measurement stops moving instead.
   const scrollToBottomAfterRender = useCallback(() => {
+    if (!activation.current) return
     if (scrollSettleRafRef.current !== null) cancelAnimationFrame(scrollSettleRafRef.current)
     let frames = 0
     let stableFrames = 0
@@ -827,7 +790,7 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
       scrollSettleRafRef.current = requestAnimationFrame(settle)
     }
     scrollSettleRafRef.current = requestAnimationFrame(settle)
-  }, [scrollToBottomNow])
+  }, [activation, scrollToBottomNow])
 
   // The jump-to-bottom button has the furthest to travel — every row between
   // here and the tail is unmeasured — so it needs the same convergence.
@@ -979,20 +942,18 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
   }, [activation])
 
 
-  // Only auto-scroll if user hasn't scrolled up
-  useEffect(() => {
-    if (followOutputRef.current) {
-      scrollToBottomAfterRender()
+  const followOutput = useCallback(() => {
+    if (followOutputRef.current) scrollToBottomAfterRender()
+  }, [scrollToBottomAfterRender])
+  useEffect(followOutput, [messages, followOutput])
+  // Let hidden panels accumulate output without measuring a hidden timeline.
+  usePanelActiveEffect(activation, useCallback(() => {
+    followOutput()
+    return () => {
+      if (scrollSettleRafRef.current !== null) cancelAnimationFrame(scrollSettleRafRef.current)
+      scrollSettleRafRef.current = null
     }
-  }, [messages, scrollToBottomAfterRender, streamingText, streamingThinking])
-
-  // Auto-scroll streaming thinking <pre> to bottom so latest content is visible
-  useEffect(() => {
-    const el = streamingThinkingRef.current
-    if (el && showThinking) {
-      el.scrollTop = el.scrollHeight
-    }
-  }, [streamingThinking, showThinking])
+  }, [followOutput]))
 
   // Combine archived + live messages for rendering and scanning
   // Deduped: the live window's head is usually already in the archive, and
@@ -1084,6 +1045,7 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
   }, [allMessages.length, hasMoreArchived, isLoadingMore, loadedArchive.length, messages.length, sessionId])
 
   const loadInitialArchivedMessages = useCallback((reason: string) => {
+    if (remoteHistoryKey.current) return
     if (initialArchiveLoadInFlightRef.current) return undefined
     initialArchiveLoadInFlightRef.current = true
     let cancelled = false
@@ -1118,7 +1080,9 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
   // Show enough recent archived context by default while still keeping older
   // archive pages opt-in through the load-more button.
   useEffect(() => {
-    if (autoLoadedArchiveSessionRef.current === sessionId) return
+    // Let a remote host advertise its own scrollback first. Otherwise a
+    // second, unrelated archive request races every reconnect.
+    if (isRemoteConnected || autoLoadedArchiveSessionRef.current === sessionId) return
     autoLoadedArchiveSessionRef.current = sessionId
     const cancelLoad = loadInitialArchivedMessages('auto-load')
     return () => {
@@ -1127,7 +1091,7 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
         autoLoadedArchiveSessionRef.current = null
       }
     }
-  }, [loadInitialArchivedMessages, sessionId])
+  }, [isRemoteConnected, loadInitialArchivedMessages, sessionId])
 
   useEffect(() => {
     if (!hasMoreArchived || isLoadingMore) return
@@ -1137,22 +1101,23 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
 
   // Active tasks (running Task/Agent tool calls) for the indicator bar
   const activeTasks = useMemo(() => {
-    const tasks = allMessages.filter(m => isToolCall(m) && (m.toolName === 'Task' || m.toolName === 'Agent') && m.status === 'running') as ClaudeToolCall[]
-    const allTaskTools = allMessages.filter(m => isToolCall(m) && (m.toolName === 'Task' || m.toolName === 'Agent')) as ClaudeToolCall[]
+    const allTaskTools = allMessages.filter((m): m is ClaudeToolCall => isToolCall(m) && (m.toolName === 'Task' || m.toolName === 'Agent'))
+    const tasks = allTaskTools.filter(m => m.status === 'running')
     if (host.debug.isDebugMode === true && allTaskTools.length > 0) {
       host.debug.log(`[renderer] activeTasks: ${tasks.length} running / ${allTaskTools.length} total Task/Agent tools (statuses: ${allTaskTools.map(t => `${t.id?.slice(0,8)}=${t.status}`).join(', ')})`)
     }
     return tasks
   }, [allMessages])
 
-  // Tick counter to force re-render for elapsed time display
-  const [, setElapsedTick] = useState(0)
-  const runActiveTaskTicker = useCallback(() => {
-    if (activeTasks.length === 0) return
-    const interval = setInterval(() => setElapsedTick(t => t + 1), 1000)
-    return () => clearInterval(interval)
-  }, [activeTasks.length])
-  usePanelActiveEffect(activation, runActiveTaskTicker)
+  const clock = useAgentClock(activation, isStreaming, activeTasks.length > 0)
+  const live = {
+    text: streamingTextStore,
+    thinking: streamingThinkingStore,
+    clock,
+    lastEvent: lastAgentEventAtRef,
+    awaitingUser,
+    meta: sessionMeta,
+  }
 
   // Compute pinned user messages (last 3 user messages that scrolled above viewport)
   // Show regardless of scroll position — the point is to always show context
@@ -1218,6 +1183,14 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
     if (archivingRef.current) return
     const snapshots = transcriptArchivePrefix(messages)
     if (snapshots.length === 0) return
+    if (remoteHistoryKey.current) {
+      // The host already owns these rows. Never persist a preview over them.
+      archivedCountRef.current += snapshots.length
+      setHasMoreArchived(archiveWindowRef.current.start > 0 || archiveWindowRef.current.end === 0)
+      setHasNewerArchived(archiveWindowRef.current.end > 0 && archiveWindowRef.current.end < archivedCountRef.current)
+      setMessages(prev => releaseArchivedSnapshots(prev, snapshots))
+      return
+    }
     const revision = archiveRevisionRef.current
     archivingRef.current = true
     const toArchive = snapshots.filter(m => !archivedIdsRef.current.has(m.id))
@@ -1261,7 +1234,7 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
     setIsLoadingMore(true)
     followOutputRef.current = direction === 'latest'
     try {
-      const page = await readArchivePage((offset, limit) => host.claude.loadArchived(sessionId, offset, limit), normalizeMessageItems, {
+      const page = await readArchivePage(loadTranscriptPage, normalizeMessageItems, {
         total: archivedCountRef.current,
         limit: LOAD_BATCH,
         ...(direction === 'older' && current.end > 0 ? { end: current.start } : {}),
@@ -1276,11 +1249,14 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
         if (container) container.scrollTop = 0
       })
     } catch (err) {
-      if (revision === archiveRevisionRef.current) host.debug.log('[CodexAgentPanel] archive page failed:', String(err))
+      if (revision === archiveRevisionRef.current) {
+        setHistoryError(true)
+        host.debug.log('[CodexAgentPanel] archive page failed:', String(err))
+      }
     } finally {
       if (archiveRequestRef.current === token) { archiveRequestRef.current = null; setIsLoadingMore(false) }
     }
-  }, [sessionId, applyArchivePage, scrollToBottomAfterRender])
+  }, [loadTranscriptPage, applyArchivePage, scrollToBottomAfterRender])
   const loadMoreArchived = useCallback(() => navigateArchive('older'), [navigateArchive])
   const loadNewerArchived = useCallback(() => navigateArchive('newer'), [navigateArchive])
   const loadLatestArchived = useCallback(() => navigateArchive('latest'), [navigateArchive])
@@ -1375,6 +1351,9 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
         }
         // Deduplicate by id; for user messages also dedup by content+timestamp proximity
         // (the sender already adds the message locally, backend broadcasts it for other windows)
+        if (message.role === 'user' && !currentTurnMsgIdRef.current) {
+          currentTurnMsgIdRef.current = message.id
+        }
         const prevThinking = streamingThinkingStore.peek()
         const finalMsg = (!message.thinking && prevThinking && message.role === 'assistant')
           ? { ...message, thinking: prevThinking }
@@ -1655,7 +1634,7 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
         // Extended-thinking heartbeats arrive as empty-content stream events
         // every ~1-1.5s even when the model is producing nothing visible for
         // minutes at a stretch. Only count real text/thinking content as
-        // "activity" so the quiet-turn timer (turnQuietSec/turnStalled below)
+        // "activity" so the quiet-turn timer
         // can actually detect a long silent-thinking stretch instead of being
         // reset by heartbeat noise.
         if (d.text || d.thinking) noteAgentEvent()
@@ -1810,6 +1789,14 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
 
       api.onHistory((sid: string, items: unknown[]) => {
         if (sid !== sessionId) return
+        if (isRemoteHistoryGap(items) || (!items.length && (messageCountRef.current > 0 ||
+          archivedCountRef.current > 0 || remoteHistoryKey.current))) {
+          setIsResumingHistory(false)
+          setHistoryError(true)
+          return
+        }
+        const page = remoteHistoryCursor(items)
+        if (page) adoptRemotePage(page)
         archiveDlog(`${tag} onHistory items=${(items as unknown[]).length} pendingPromptSent=${pendingPromptSentRef.current}`)
         historyItemsReceivedRef.current = true
         historyLoadedRef.current = true
@@ -1847,7 +1834,9 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
         const historyItems = dedupeMessagesById(mainItems)
         const archiveHistoryItems = transcriptArchivePrefix(historyItems)
         const liveHistoryItems = historyItems.slice(archiveHistoryItems.length)
-        if (historyItems.length > 0 || loadedFromArchiveRef.current === 0) {
+        if (page) {
+          seenMessageIds.clear()
+        } else if (historyItems.length > 0) {
           resetArchivePage()
           const revision = archiveRevisionRef.current
           setLoadedArchive([])
@@ -2007,8 +1996,20 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
         retryBackoff.reset()
         if (cancelled) return
         setMessages(prev => prev.filter(m => m.id !== `sys-resume-failed-${sessionId}`))
+        const revision = archiveRevisionRef.current
         const existingState = await host.claude.getSessionState(sessionId)
-        if (cancelled || !existingState) return
+        if (cancelled || revision !== archiveRevisionRef.current) return
+        const page = remoteHistoryCursor(existingState?.messages)
+        if (isRemoteConnected && !page && !historyItemsReceivedRef.current && !loadedFromArchiveRef.current) {
+          loadInitialArchivedMessages('legacy-remote')
+        }
+        if (!existingState) return
+        if (isRemoteHistoryGap(existingState.messages)) {
+          setHistoryError(true)
+          setIsResumingHistory(false)
+          return
+        }
+        if (page) adoptRemotePage(page)
         const existingMessages = normalizeMessageItems(existingState.messages)
         historyLoadedRef.current = true
         setIsResumingHistory(false)
@@ -2085,6 +2086,11 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
             return
           }
           dlog(`${stag} mount effect init failed: ${formatError(err, { sessionId })}`)
+          if (isOversizedResponse(err)) {
+            if (!messageCountRef.current && !loadedFromArchiveRef.current) loadInitialArchivedMessages('oversized-remote')
+            setHistoryError(true)
+            return
+          }
           setMessages(prev => [...prev.filter(m => m.id !== `sys-resume-failed-${sessionId}`), {
             id: `sys-resume-failed-${sessionId}`, sessionId, role: 'system' as const,
             content: t('claude.sessionResumeFailed', { message }), timestamp: Date.now(),
@@ -2148,7 +2154,13 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
         : (effortLevelForClaudeMode(effectiveEffortMode) || 'high')
       const effectiveUltracode = !isCodexSession && isUltracodeEffortMode(effectiveEffortMode)
 
-      const existingState = await host.claude.getSessionState(sessionId)
+      const existingState = await host.claude.probeSession(sessionId).catch(async (error: unknown) => {
+        // Legacy hosts ignore probeOnly. A rejected state is not a missing session.
+        if (!isOversizedResponse(error)) throw error
+        const meta = await host.claude.getSessionMeta(sessionId)
+        if (!meta?.sdkSessionId) throw error
+        return meta
+      })
       if (existingState) {
         dlog(`${stag} ensureSessionStarted: existing session`)
         const replay = await host.claude.clientResume(sessionId, savedSdkSessionId || '', cwd,
@@ -2215,9 +2227,17 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
     prompt: string,
     images?: string[],
     autoCompactWindow?: number | null,
-    clientMessage?: { id?: string; displayContent?: string; suppressUserEcho?: boolean },
+    clientMessage?: { id?: string; displayContent?: string; suppressUserEcho?: boolean; audioPaths?: string[] },
   ) => {
     await ensureSessionStarted()
+    if (clientMessage?.audioPaths?.length && isRemoteConnected) {
+      // Older remote hosts ignore trailing IPC arguments, which would send
+      // the prompt without its recording. Check the connected host first.
+      const models: ModelInfo[] = await host.claude.getSupportedModels(sessionId)
+      if (!models?.some(m => m.value === 'gpt-6.3-astra' && m.inputModalities?.includes('audio'))) {
+        throw new Error('Update Better Agent Terminal on the remote host to send native audio.')
+      }
+    }
     const recoverMissingSession = async (message: string) => {
       host.debug.log(`[Codex:${sessionId.slice(0, 8)}] sendMessage hit no-cwd (runtime restarted) — dropping phantom session, re-establishing, and retrying`)
       await host.claude.stopSession(sessionId).catch((stopErr: unknown) => {
@@ -2245,7 +2265,7 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
       if (!isMissingSessionCwdError(message)) throw err
       return await recoverMissingSession(message)
     }
-  }, [ensureSessionStarted, sessionId])
+  }, [ensureSessionStarted, sessionId, isRemoteConnected])
 
   // Fetch supported models on demand when model list is opened (no session required)
   useEffect(() => {
@@ -2324,31 +2344,7 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
     }
   }, [sessionId, sessionMeta?.sdkSessionId, availableModels.length, isCodexSession])
 
-  // Fetch git branch while active and keep it fresh when the branch changes
-  // outside the running renderer session.
-  const watchActiveGitBranch = useCallback(() => {
-    let disposed = false
-    const refreshGitBranch = () => {
-      host.git.getBranch(cwd)
-        .then(branch => { if (!disposed) setGitBranch(branch) })
-        .catch(() => { if (!disposed) setGitBranch(null) })
-    }
-    refreshGitBranch()
-    const interval = window.setInterval(refreshGitBranch, 5000)
-    const handleFocus = () => refreshGitBranch()
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') refreshGitBranch()
-    }
-    window.addEventListener('focus', handleFocus)
-    document.addEventListener('visibilitychange', handleVisibilityChange)
-    return () => {
-      disposed = true
-      window.clearInterval(interval)
-      window.removeEventListener('focus', handleFocus)
-      document.removeEventListener('visibilitychange', handleVisibilityChange)
-    }
-  }, [cwd])
-  usePanelActiveEffect(activation, watchActiveGitBranch)
+  const gitBranch = useAgentGitBranch(activation, cwd, statuslineConfig.some(item => item.id === 'gitBranch' && item.visible))
 
   // Fetch subagent messages from SDK when task modal opens (for completed tasks with no streamed messages)
   useEffect(() => {
@@ -2367,7 +2363,7 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
   }, [taskModal?.taskId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Cache alarm timer — update every 30s, only show after 1min idle
-  useEffect(() => {
+  usePanelVisibleEffect(activation, useCallback(() => {
     if (!cacheAlarmEnabled) {
       setCacheCountdown(null)
       return
@@ -2384,7 +2380,7 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
     tick()
     const id = setInterval(tick, 30_000)
     return () => clearInterval(id)
-  }, [cacheAlarmEnabled])
+  }, [cacheAlarmEnabled]))
 
   // Subscribe to global Claude usage from workspace store
   useEffect(() => {
@@ -2496,23 +2492,25 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
     }
     setShowResumeList(false)
     setResumeSessions([])
-    // Clear UI immediately so user sees the switch
-    resetSubagentState()
-    historyItemsReceivedRef.current = false
-    autoLoadedArchiveSessionRef.current = null
-    setMessages([])
-    setHistoryBefore(null)
-    resetArchivePage()
-    setLoadedArchive([])
-    archivedCountRef.current = 0
-    loadedFromArchiveRef.current = 0
-    archivedIdsRef.current = new Set()
-    seenMessageIds.clear()
-    setHasMoreArchived(false)
-    setStreamingText('')
-    setStreamingThinking('')
-    setIsStreaming(false)
-    setSessionMeta(null)
+    // A failed reload of the same thread must leave the rendered rows intact.
+    if (workspaceStore.getState().terminals.find(t => t.id === sessionId)?.sdkSessionId !== sdkSessionId) {
+      resetSubagentState()
+      historyItemsReceivedRef.current = false
+      autoLoadedArchiveSessionRef.current = null
+      setMessages([])
+      setHistoryBefore(null)
+      resetArchivePage()
+      setLoadedArchive([])
+      archivedCountRef.current = 0
+      loadedFromArchiveRef.current = 0
+      archivedIdsRef.current = new Set()
+      seenMessageIds.clear()
+      setHasMoreArchived(false)
+      setStreamingText('')
+      setStreamingThinking('')
+      setIsStreaming(false)
+      setSessionMeta(null)
+    }
     // Reset the started guard so the new session can start
     clearStartedSessionTracking(sessionId)
     // Mark that history will be loaded — prevents sys-init from wiping messages
@@ -2595,7 +2593,7 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
     try {
       await archiveWriteQueueRef.current
       prompt = await resolveTranscriptPrompt(target.id, messages,
-        (offset, limit) => host.claude.loadArchived(sessionId, offset, limit), normalizeMessageItems)
+        loadTranscriptPage, normalizeMessageItems)
     } catch (err) {
       alert('Rewind failed: ' + String(err))
       return
@@ -3059,7 +3057,8 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
     }
 
     const imageDataUrls = attachedImages.map(i => i.dataUrl)
-    const filePaths = attachedFiles.map(f => f.path)
+    const { prompt: promptToSend, audioPaths, hasVideo } = prepareCodexAttachments(trimmed, attachedFiles, currentModel)
+    const hasMedia = hasVideo || audioPaths.length > 0
     clearInput()
     setAttachedImages([])
     setAttachedFiles([])
@@ -3070,28 +3069,23 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
     setStreamingText('')
     setStreamingThinking('')
 
-    // Build prompt with file paths prepended
-    let promptToSend = trimmed
-    if (filePaths.length > 0) {
-      const filePrefix = filePaths.map(p => `@${p}`).join('\n')
-      promptToSend = filePrefix + (trimmed ? '\n\n' + trimmed : '')
-    }
-
     // Echo the user message locally so it appears immediately. Remote clients
     // tag it 'sending' (ghosted) until the host acks via invoke-result / echoes
     // it back; running turns still wait for the host so wrapping/queueing stays
     // consistent.
-    const shouldEchoUserMessageLocally = !isStreaming
+    // Media turns wait for the host echo. A local filename summary would
+    // duplicate the host's video path or audio attachment note.
+    const shouldEchoUserMessageLocally = !isStreaming && !hasMedia
     const imageNote = imageDataUrls.length > 0
       ? `\n[${imageDataUrls.length} image${imageDataUrls.length > 1 ? 's' : ''} attached]`
       : ''
-    const fileNames = filePaths.map(p => p.split('/').pop()).join(', ')
-    const fileNote = filePaths.length > 0
-      ? `\n[${filePaths.length} file${filePaths.length > 1 ? 's' : ''} attached: ${fileNames}]`
+    const fileNames = attachedFiles.map(f => f.name).join(', ')
+    const fileNote = attachedFiles.length > 0
+      ? `\n[${attachedFiles.length} file${attachedFiles.length > 1 ? 's' : ''} attached: ${fileNames}]`
       : ''
     const displayContent = (trimmed + imageNote + fileNote).replace(/^\n/, '')
     const userMsgId = `user-${Date.now()}`
-    currentTurnMsgIdRef.current = userMsgId
+    currentTurnMsgIdRef.current = shouldEchoUserMessageLocally ? userMsgId : null
     if (shouldEchoUserMessageLocally) {
       setMessages(prev => [...prev, {
         id: userMsgId,
@@ -3105,7 +3099,10 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
 
     try {
       const sendInvokeStarted = performance.now()
-      const result = await sendClaudeMessage(promptToSend, imageDataUrls.length > 0 ? imageDataUrls : undefined) as {
+      const result = await sendClaudeMessage(
+        promptToSend, imageDataUrls.length > 0 ? imageDataUrls : undefined,
+        undefined, audioPaths.length ? { audioPaths } : undefined,
+      ) as {
         ok?: boolean
         error?: string
         errorEmitted?: boolean
@@ -3138,6 +3135,11 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
       setStreamingThinking('')
       setPendingPermission(null)
       setSessionMeta(prev => clearRuntimeStatusMeta(prev))
+      if (hasMedia && !inputValueRef.current.trim()) {
+        setInputValue(trimmed)
+        setAttachedFiles(prev => prev.length ? prev : attachedFiles)
+        setAttachedImages(prev => prev.length ? prev : attachedImages)
+      }
       if (isRemoteDisconnectedError(message)) {
         // The remote dropped before the message left this machine. Restore the
         // user's text so nothing is lost, drop the optimistic echo, and tell
@@ -3180,7 +3182,7 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
         }])
       }
     }
-  }, [isRemoteConnected, isStreaming, isInterrupted, sessionId, attachedImages, attachedFiles, clearInput, setInputValue, clearPendingAutoContinue, sendClaudeMessage, onRequestLogin, resetSubagentState, ensureSessionStarted, isCodexSession, isV2Session, reloadSession, reloadPending])
+  }, [isRemoteConnected, isStreaming, isInterrupted, sessionId, currentModel, attachedImages, attachedFiles, clearInput, setInputValue, clearPendingAutoContinue, sendClaudeMessage, onRequestLogin, resetSubagentState, ensureSessionStarted, isCodexSession, isV2Session, reloadSession, reloadPending])
 
   const handleInterrupt = useCallback(() => {
     if (!isStreaming) return
@@ -3830,7 +3832,7 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
     setAttachedFiles(prev => {
       if (prev.length >= MAX_FILES) return prev
       if (prev.some(f => f.path === filePath)) return prev
-      const name = filePath.split('/').pop() || filePath
+      const name = filePath.split(/[\\/]/).pop() || filePath
       return [...prev, { path: filePath, name }]
     })
   }, [])
@@ -4224,7 +4226,7 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
                 {Boolean(item.input.subagent_type) && <span className="claude-tool-badge">{String(item.input.subagent_type)}</span>}
                 {desc && <span className="claude-tool-desc">{desc}</span>}
                 {item.status === 'running' && item.timestamp > 0 && (
-                  <span className="claude-task-tag claude-task-elapsed">{formatElapsed(item.timestamp)}</span>
+                  <span className="claude-task-tag claude-task-elapsed"><TaskElapsed clock={clock} timestamp={item.timestamp} /></span>
                 )}
                 <button className="claude-subagent-log-btn" onClick={(e) => {
                   e.stopPropagation()
@@ -4888,7 +4890,7 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
                 <span className="claude-active-task-label">{label}</span>
                 {progressDesc && !isStalled && <span className="claude-active-task-progress">{progressDesc}</span>}
                 {isStalled && <span className="claude-active-task-stalled">{t('claude.stalled')}</span>}
-                <span className="claude-active-task-time">{formatElapsed(task.timestamp)}</span>
+                <span className="claude-active-task-time"><TaskElapsed clock={clock} timestamp={task.timestamp} /></span>
                 {Boolean(task.input.run_in_background) && <span className="claude-task-tag">{t('claude.bg')}</span>}
                 <button className="claude-task-stop-btn" onClick={(e) => {
                   e.stopPropagation()
@@ -4913,7 +4915,8 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
             setContextMenu({ x: e.clientX, y: e.clientY, kind: 'messages' })
           }}
         >
-          {historyBefore !== null && (
+          {historyError && <div className="claude-load-more" role="status">{t('claude.remoteHistoryUnavailable')}</div>}
+          {historyBefore !== null && !remoteHistoryKey.current && (
             <div className="claude-load-more">
               <button className="claude-load-more-btn" disabled={isLoadingHistoryPage} onClick={async () => {
                 setIsLoadingHistoryPage(true)
@@ -4972,50 +4975,14 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
                   <button className="claude-load-more-btn" onClick={loadNewerArchived} disabled={isLoadingMore}>{t('claude.loadNewerMessages')}</button>
                 </div>
               ) : null
-              return <Fragment key={item.id || `msg-${i}`}>{archiveGap}{divider}{unseen}{renderMessage(item, i)}</Fragment>
+              return <Fragment key={item.id || `msg-${i}`}>
+                {archiveGap}{divider}{unseen}{renderMessage(item, i)}
+                {item.remoteDetail && <RemoteHistoryDetail sessionId={sessionId} cursor={item.remoteDetail}
+                  key={item.remoteDetail.key + '/' + item.remoteDetail.index} />}
+              </Fragment>
             },
           )}
-          {isStreaming && !streamingText && (!streamingThinking || !showThinkingMsg) && (
-            <div className="tl-item">
-              <div className="tl-dot dot-thinking" />
-              <div className={`tl-content claude-thinking${turnStalled ? ' claude-thinking-stalled' : ''}`}>
-                <span className="claude-thinking-text">
-                  {turnStalled
-                    ? t('claude.turnQuiet', { quiet: turnQuietSec, elapsed: turnElapsedSec })
-                    : (runtimeWaitMessage || t('claude.thinking'))}
-                </span>
-                {!turnStalled && <span className="claude-thinking-dots"><span>.</span><span>.</span><span>.</span></span>}
-                {!turnStalled && turnElapsedSec >= 3 && (
-                  <span className="claude-thinking-elapsed">{turnElapsedSec}s</span>
-                )}
-              </div>
-            </div>
-          )}
-          {streamingThinking && showThinkingMsg && (
-            <div className="tl-item">
-              <div className="tl-dot dot-thinking" />
-              <div className="tl-content claude-thinking-block">
-                <div
-                  className="claude-thinking-toggle"
-                  onClick={() => setShowThinking(prev => !prev)}
-                >
-                  <span className={`claude-tool-chevron ${showThinking ? 'expanded' : ''}`}>&#9654;</span>
-                  <span className="claude-thinking-label">{t('claude.reasoningSummary')}{isStreaming && streamingThinking && !streamingText ? '...' : ''}</span>
-                </div>
-                {showThinking && (
-                  <ReasoningSummary ref={streamingThinkingRef} text={streamingThinking} cwd={markdownCwd} />
-                )}
-              </div>
-            </div>
-          )}
-          {streamingText && (
-            <div className="tl-item">
-              <div className="tl-dot dot-assistant" />
-              <div className="tl-content claude-message-assistant">
-                <div className="claude-markdown"><LinkedText text={streamingText} /><span className="claude-cursor">|</span></div>
-              </div>
-            </div>
-          )}
+          <AgentLiveOutput live={live} showThinkingMsg={showThinkingMsg} reasoningCwd={markdownCwd} onOutput={followOutput} />
           {interruptedSummary && !isStreaming && (
             <InterruptedTurnCard
               summary={interruptedSummary}
@@ -5524,25 +5491,7 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
         className={`claude-input-area${isDragOver ? ' drag-over' : ''}`}
         style={pendingPermission || pendingQuestion || showResumeList || showModelList ? { display: 'none' } : undefined}
       >
-        {/* Always-visible turn status: the in-list "Thinking" row scrolls away
-            and disappears once content streams; this strip answers "is the
-            agent still doing anything?" from anywhere in the conversation. */}
-        {isStreaming && (
-          <div className={`claude-turn-status${turnStalled ? ' stalled' : ''}`}>
-            <span className="claude-turn-status-dot" />
-            <span className="claude-turn-status-text">
-              {turnStalled
-                ? t('claude.turnQuiet', { quiet: turnQuietSec, elapsed: turnElapsedSec })
-                : `${runtimeWaitMessage
-                  || (streamingText
-                    ? t('claude.turnResponding')
-                    : streamingThinking
-                      ? t('claude.thinking')
-                      : t('claude.turnWorking'))} · ${turnElapsedSec}s`}
-            </span>
-            <span className="claude-turn-status-hint">{t('claude.turnStopHint')}</span>
-          </div>
-        )}
+        {isStreaming && <AgentTurnStatus live={live} />}
         {/* Prompt suggestion chip */}
         {promptSuggestion && !isStreaming && (
           <div className="claude-prompt-suggestion" onClick={() => {
@@ -5605,24 +5554,50 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
                 </button>
               </div>
             ))}
-            {attachedFiles.map(file => (
-              <div key={file.path} className="claude-attachment-file" title={file.path}>
-                <span className="claude-attachment-file-icon">&#128196;</span>
-                <span className="claude-attachment-file-name">{file.name}</span>
-                <button
-                  className="claude-attachment-remove"
-                  onClick={() => removeFile(file.path)}
-                  title={t('claude.removeFile')}
-                >
-                  &times;
-                </button>
-              </div>
-            ))}
+            {attachedFiles.map(file => {
+              const mode = codexAttachmentMode(file, currentModel)
+              const audio = mode === 'audio'
+              const video = mode === 'video'
+              const webm = /\.webm$/i.test(file.name)
+              const label = video ? t('claude.videoAttachment') : audio ? t('claude.nativeAudio') : t('claude.pathOnly')
+              const hint = video ? t('claude.videoAttachmentHint') : ''
+              return (
+                <div key={file.path} className="claude-attachment-file" title={[file.path, hint].filter(Boolean).join('\n')}>
+                  {mode === 'file' ? <span className="claude-attachment-file-icon">&#128196;</span>
+                    : mode === 'reference' || (video && !webm)
+                      ? <span className={video ? 'codex-media-mode codex-video' : 'codex-media-mode'}>{label}</span>
+                    : (
+                      <button
+                        type="button"
+                        className="codex-media-mode"
+                        aria-pressed={audio}
+                        aria-label={t('claude.sendAsAudio') + ' · ' + file.name}
+                        title={audio
+                          ? t(webm ? 'claude.switchToVideo' : 'claude.switchToPath')
+                          : [hint, t('claude.sendAsAudio')].filter(Boolean).join('\n')}
+                        onClick={() => setAttachedFiles(files => files.map(f =>
+                          f.path === file.path ? { ...f, asAudio: !audio } : f
+                        ))}
+                      >
+                        {label}
+                      </button>
+                    )}
+                  <span className="claude-attachment-file-name">{file.name}</span>
+                  <button
+                    className="claude-attachment-remove"
+                    onClick={() => removeFile(file.path)}
+                    title={t('claude.removeFile')}
+                  >
+                    &times;
+                  </button>
+                </div>
+              )
+            })}
             {(attachedImages.length < MAX_IMAGES || attachedFiles.length < MAX_FILES) && (
               <button
                 className="claude-add-image-btn"
                 onClick={handleSelectAttachments}
-                title={t('claude.addImage')}
+                title={t('claude.attachFiles')}
               >
                 +
               </button>
@@ -5718,7 +5693,7 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
             <span
               className="claude-status-btn"
               onClick={handleSelectAttachments}
-              title={t('claude.attachImages')}
+              title={t('claude.attachFiles')}
             >
               &#128206;
             </span>
@@ -6118,7 +6093,9 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
                 <span className="claude-plan-modal-title">{taskModal.label}</span>
                 <span className="claude-subagent-meta">
                   {taskMsgs.length} messages
-                  {parentTask && parentTask.timestamp > 0 ? ` · ${formatElapsed(parentTask.timestamp)}` : ''}
+                  {parentTask && parentTask.timestamp > 0 && <> · {parentTask.status === 'running'
+                    ? <TaskElapsed clock={clock} timestamp={parentTask.timestamp} />
+                    : formatElapsed(parentTask.timestamp)}</>}
                 </span>
                 <button className="claude-plan-modal-close" onClick={() => setTaskModal(null)}>&times;</button>
               </div>

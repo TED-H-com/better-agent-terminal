@@ -21,6 +21,8 @@
     "preview": "預覽",
     "openContainingFolder": "開啟檔案所在資料夾",
     "openFile": "開啟檔案",
+    "downloadAndOpen": "下載並開啟",
+    "documentUnavailable": "無法預覽文件，請嘗試下載副本。",
     "downloadFile": "下載副本"
   },
 
@@ -571,6 +573,10 @@
   },
 
   "claude": {
+    "remoteHistoryUnavailable": "無法載入這段歷史，已保留目前內容。請確認遠端主機已更新。",
+    "remoteDetail": "檢視完整資料",
+    "previousPart": "上一段",
+    "nextPart": "下一段",
     "fastModeUnsupported": "此模型不支援 Fast 模式。",
     "fastModeBusy": "Fast 的變更將從下一回合開始生效。",
     "fastModeNextTurn": "下回合生效",
@@ -641,6 +647,13 @@
     "suggestedTab": "建議",
     "removeImage": "移除圖片",
     "addImage": "新增圖片",
+    "videoAttachment": "影片",
+    "videoAttachmentHint": "可詢問畫面和聲音。Codex 會收到主機上的檔案路徑，並可在影片理解工具可用時讀取影片。",
+    "switchToVideo": "改以影片傳送",
+    "nativeAudio": "原生音訊",
+    "pathOnly": "僅路徑",
+    "sendAsAudio": "以音訊傳送（每檔上限 50 MiB）",
+    "switchToPath": "改為只傳送檔案路徑",
     "removeFile": "移除檔案",
     "addFile": "附加檔案",
     "attachFiles": "附加檔案（最多 10 個）",

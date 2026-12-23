@@ -9,7 +9,7 @@ import { checkFloor } from '../check-security-floor.mjs';
 import { parseCargo, parsePnpm } from '../locks.mjs';
 import { mergeAudit, checklist } from '../merge-audit.mjs';
 import { compareLocks } from '../compare-locks.mjs';
-import { testScripts } from '../run-upstream-tests.mjs';
+import { testScripts, unlistedTestFiles, fileCommand } from '../run-upstream-tests.mjs';
 
 function repository(t) {
   const root = mkdtempSync(join(tmpdir(), 'bac-tools-test-'));
@@ -251,4 +251,11 @@ test('lock comparison: downgrades, new parallel older version, removed and uncha
 test('upstream test discovery follows new scripts and deduplicates sidecar', () => {
   assert.deepEqual(testScripts({ 'verify:tauri-pre-ci': 'pnpm run compile && pnpm run test:new && pnpm run test:sidecar', 'test:new':'true', 'test:sidecar':'true' }), ['test:new','test:sidecar']);
   assert.throws(() => testScripts({'verify:tauri-pre-ci':'pnpm run test:missing'}), /Missing test script/);
+});
+test('test files that no script names are found and get the command scripts use for their kind', () => {
+  const scripts = { 'test:a': 'tsx tests/a.test.ts', 'test:b': 'node tests/b.test.mjs && node ./tests/c.test.mjs', build: 'vite build' };
+  const files = ['a.test.ts', 'ab.test.ts', 'b.test.mjs', 'c.test.mjs', 'd.test.ts', 'e.test.mjs', 'helpers', 'console-test.js', 'watch.test.ps1'];
+  assert.deepEqual(unlistedTestFiles(scripts, files), ['ab.test.ts', 'd.test.ts', 'e.test.mjs']);
+  assert.deepEqual(fileCommand('d.test.ts'), ['pnpm', 'exec', 'tsx', 'tests/d.test.ts']);
+  assert.deepEqual(fileCommand('e.test.mjs'), ['node', 'tests/e.test.mjs']);
 });

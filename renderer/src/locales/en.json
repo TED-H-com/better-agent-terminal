@@ -21,6 +21,8 @@
     "preview": "Preview",
     "openContainingFolder": "Open Containing Folder",
     "openFile": "Open File",
+    "downloadAndOpen": "Download and open",
+    "documentUnavailable": "Document preview unavailable. Try downloading a copy.",
     "downloadFile": "Download a copy"
   },
 
@@ -574,6 +576,10 @@
   },
 
   "claude": {
+    "remoteHistoryUnavailable": "Couldn’t load this part of the history. Existing messages were kept. Check that the remote host is up to date.",
+    "remoteDetail": "View full data",
+    "previousPart": "Previous part",
+    "nextPart": "Next part",
     "fastModeUnsupported": "This model does not support Fast mode.",
     "fastModeBusy": "Fast changes apply from the next turn.",
     "fastModeNextTurn": "next turn",
@@ -644,6 +650,13 @@
     "suggestedTab": "Suggested",
     "removeImage": "Remove image",
     "addImage": "Add image",
+    "videoAttachment": "Video",
+    "videoAttachmentHint": "Ask about the picture and sound. Codex receives the host file path and can open it with the video understanding tool when available.",
+    "switchToVideo": "Send as video",
+    "nativeAudio": "Audio",
+    "pathOnly": "Path only",
+    "sendAsAudio": "Send as audio (up to 50 MiB per file)",
+    "switchToPath": "Send only the file path",
     "removeFile": "Remove file",
     "addFile": "Attach file",
     "attachFiles": "Attach files (max 10)",

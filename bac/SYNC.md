@@ -114,7 +114,7 @@ Use a dedicated sync branch and retain review evidence outside the repository. T
    test "$validation_status" -eq 0
    ```
 
-   The test runner derives every `test:*` invocation in `verify:tauri-pre-ci`, always includes `test:sidecar`, continues after failures and reports each script's exit code. `--list` previews the selection. `--wrapper EXECUTABLE` invokes that executable with each script name as its sole argument instead of `pnpm run NAME`; use it for an environment-isolating test launcher.
+   The test runner derives every `test:*` invocation in `verify:tauri-pre-ci`, always includes `test:sidecar`, and then runs each `tests/*.test.ts` and `tests/*.test.mjs` file that no package script names, with `tsx` or `node` as the scripts do. It continues after failures and reports each exit code. `--list` previews the selection. `--wrapper EXECUTABLE` invokes that executable with each script name as its sole argument instead of `pnpm run NAME`, and with `--` followed by the command for a test file; use it for an environment-isolating test launcher.
 
    Compare the merged tree's wire behavior with the new release. Step 5 has made `bac/UPSTREAM_BASE.json` name it, so the comparison builds that release's `bat-server` and ours from the committed merge and runs the same client script against both (it rejects uncommitted changes to runtime sources; `bac/tests/differential/README.md` describes scratch space and options):
 

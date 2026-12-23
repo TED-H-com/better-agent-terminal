@@ -136,6 +136,42 @@ export const scenarios = {
     await c.invoke('history', 'claude:client-resume', { sessionId, sdkSessionId: 'fixture-thread', options: { ...options, before: 1 } })
     await c.invoke('stop', 'claude:stop-session', { sessionId })
   },
+  // Paged history of v3.2.22: the probe flag, the page channel with its alias
+  // and positional form, and the audio argument, first without a session.
+  async 'history-probes'(s) {
+    const c = await connect(s), sessionId = 'unknown-fixture'
+    await c.invoke('probe', 'claude:get-session-state', { sessionId, probeOnly: true })
+    await c.invoke('probe-legacy', 'agent:get-session-state', undefined, { params: undefined, args: [sessionId, true] })
+    await c.invoke('page', 'claude:remote-history', { sessionId, key: 'fixture-key', before: 0, limit: 10 })
+    await c.invoke('page-alias', 'agent:remote-history', { sessionId, key: 'fixture-key', before: 0, limit: 10 })
+    await c.invoke('page-legacy', 'claude:remote-history', undefined, { params: undefined, args: [sessionId, 'fixture-key', 0, 10, null] })
+    await c.invoke('page-no-session', 'claude:remote-history', {})
+    await c.invoke('send-audio', 'claude:send-message', { sessionId, prompt: '', audioPaths: [] })
+  },
+  async 'codex-history'(s) {
+    const c = await connect(s)
+    const sessionId = 'fixture-codex-history', options = { cwd: s.repo, agentPreset: 'codex-agent', model: 'gpt-5.4' }
+    const started = await c.invoke('start', 'claude:start-session', { sessionId, options })
+    assert.equal(started.type, 'invoke-result', JSON.stringify(started))
+    const sent = await c.invoke('send', 'claude:send-message', { sessionId, prompt: 'fixture prompt', audioPaths: [] })
+    assert.equal(sent.type, 'invoke-result', JSON.stringify(sent))
+    await c.until(() => c.received.some(f => f.type === 'event' && /:turn-end$/.test(f.channel)), 15000)
+    await c.invoke('probe', 'claude:get-session-state', { sessionId, probeOnly: true })
+    await c.invoke('probe-legacy', 'agent:get-session-state', undefined, { params: undefined, args: [sessionId, true] })
+    const state = await c.invoke('state', 'claude:get-session-state', { sessionId })
+    const page = state.result?.messages?.[0]?.remotePage
+    assert.ok(page?.key && page.total > 0, JSON.stringify(state))
+    const { key, total } = page
+    await c.invoke('page', 'claude:remote-history', { sessionId, key, before: total, limit: 1 })
+    await c.invoke('page-legacy', 'agent:remote-history', undefined, { params: undefined, args: [sessionId, key, total, 50, null] })
+    await c.invoke('page-first', 'claude:remote-history', { sessionId, key, before: page.before })
+    await c.invoke('detail', 'claude:remote-history', { sessionId, key, before: total, detail: 0 })
+    await c.invoke('detail-before-first', 'claude:remote-history', { sessionId, key, before: 0, detail: 0 })
+    await c.invoke('stale-key', 'claude:remote-history', { sessionId, key: 'fixture-stale', before: total })
+    await c.invoke('beyond-total', 'claude:remote-history', { sessionId, key, before: total + 1 })
+    await c.invoke('stop', 'claude:stop-session', { sessionId })
+    await c.invoke('page-stopped', 'claude:remote-history', { sessionId, key, before: total })
+  },
   async 'retained-pm-start'(s) {
     const sessionId = 'retained-fixture'
     await mkdir(join(s.data, 'pm-runtimes', createHash('sha256').update(sessionId).digest('hex')), { recursive: true })

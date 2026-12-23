@@ -21,6 +21,8 @@
     "preview": "プレビュー",
     "openContainingFolder": "ファイルの場所を開く",
     "openFile": "ファイルを開く",
+    "downloadAndOpen": "ダウンロードして開く",
+    "documentUnavailable": "プレビューできません。コピーをダウンロードしてください。",
     "downloadFile": "コピーをダウンロード"
   },
   "app": {
@@ -554,6 +556,10 @@
     "daysAgo": "{{count}} 日前"
   },
   "claude": {
+    "remoteHistoryUnavailable": "履歴の一部を読み込めませんでした。現在の内容は保持されています。リモートホストが最新か確認してください。",
+    "remoteDetail": "全データを表示",
+    "previousPart": "前の部分",
+    "nextPart": "次の部分",
     "fastModeUnsupported": "このモデルは Fast に対応していません。",
     "fastModeBusy": "Fast の変更は次のターンから適用されます。",
     "fastModeNextTurn": "次のターンから",
@@ -624,6 +630,13 @@
     "suggestedTab": "おすすめ",
     "removeImage": "画像を削除",
     "addImage": "画像を追加",
+    "videoAttachment": "動画",
+    "videoAttachmentHint": "映像や音声について質問できます。Codex はホストのファイルパスを受け取り、動画理解ツールが利用可能な場合に動画を読み込みます。",
+    "switchToVideo": "動画として送信",
+    "nativeAudio": "音声",
+    "pathOnly": "パスのみ",
+    "sendAsAudio": "音声として送信（1 ファイルあたり最大 50 MiB）",
+    "switchToPath": "ファイルのパスのみ送信",
     "removeFile": "ファイルを削除",
     "addFile": "ファイルを添付",
     "attachFiles": "ファイルを添付（最大10件）",

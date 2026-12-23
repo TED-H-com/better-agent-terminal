@@ -35,4 +35,4 @@ assert.equal(compare({ value: 'abc' }, { value: 'def', extra: true }, [hashEntry
 console.log('PASS exact string digest shape; PASS digest mismatch; PASS extra field outside allowance (12 checks total)')
 await import('./client-self-test.mjs')
 await import('./tls-self-test.mjs')
-console.log('PASS 28 total comparator, transport, normalization and TLS identity checks')
+console.log('PASS 34 total comparator, transport, normalization and TLS identity checks')
