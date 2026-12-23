@@ -4,7 +4,7 @@
 import * as assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 
-import { call, closeAll, event, eventsOf, eventually, fake, mark, named, runtime, shown, started, state, turn } from './harness.mjs'
+import { call, closeAll, event, eventsOf, eventually, fake, mark, named, promptTurnId, runtime, shown, started, state, turn } from './harness.mjs'
 
 after(closeAll)
 
@@ -26,7 +26,8 @@ test('an interrupted turn ends where it is and the session goes on in the same p
   const { from } = await running(sessionId, 'say:working\nwait\nsay:never said')
 
   assert.deepEqual(await call('claude.interruptTurn', { sessionId }), { ok: true })
-  assert.deepEqual(await ended(sessionId, from), { reason: 'interrupted', sdkSessionId })
+  const end = await ended(sessionId, from)
+  assert.deepEqual(end, { reason: 'interrupted', sdkSessionId, turnId: promptTurnId(end) })
   assert.deepEqual(agent.received('session/cancel').map((frame) => frame.params), [{ sessionId: sdkSessionId }])
   const current = await state(sessionId)
   assert.deepEqual(shown(current.messages), [{ user: 'say:working\nwait\nsay:never said' }, { assistant: 'working' }])
@@ -46,7 +47,8 @@ test('an aborted turn ends as aborted, and an abort without a turn still answers
   const { from } = await running(sessionId, 'say:working\nwait')
 
   assert.deepEqual(await call('claude.abortSession', { sessionId }), { ok: true })
-  assert.deepEqual(await ended(sessionId, from), { reason: 'aborted', sdkSessionId })
+  const end = await ended(sessionId, from)
+  assert.deepEqual(end, { reason: 'aborted', sdkSessionId, turnId: promptTurnId(end) })
 
   const idle = mark()
   assert.deepEqual(await call('claude.abortSession', { sessionId }), { ok: true })
@@ -62,7 +64,8 @@ test('an agent that does not end a cancelled turn loses its process, and the nex
   try {
     const { from } = await running(sessionId, 'say:stuck\nstubborn')
     assert.deepEqual(await call('claude.interruptTurn', { sessionId }), { ok: true })
-    assert.deepEqual(await ended(sessionId, from), { reason: 'interrupted', sdkSessionId })
+    const end = await ended(sessionId, from)
+    assert.deepEqual(end, { reason: 'interrupted', sdkSessionId, turnId: promptTurnId(end) })
   } finally {
     restore()
   }
@@ -110,7 +113,9 @@ test('a message sent during a turn is shown at once and runs after it', async ()
   await call('claude.resolvePermission', { sessionId, toolUseId: 'p1', result: { behavior: 'allow' } })
   assert.deepEqual(await second, { ok: true, accepted: true, queued: true })
   await event(sessionId, 'claude:turn-end', { from, where: (item) => item.payload.result === 'second' })
-  assert.deepEqual(named(eventsOf(sessionId, from), 'claude:turn-end').map((item) => item.payload.result), ['first', 'second'])
+  const ends = named(eventsOf(sessionId, from), 'claude:turn-end').map((item) => item.payload)
+  assert.deepEqual(ends.map((end) => end.result), ['first', 'second'])
+  assert.notEqual(promptTurnId(ends[0]), promptTurnId(ends[1]))
   assert.deepEqual(agent.received('session/prompt').map((frame) => frame.params.prompt[0].text), ['ask:p1:a.txt\nsay:first', 'say:second'])
 })
 
@@ -139,7 +144,9 @@ test('a turn cancelled while the agent still starts ends without waiting for the
   await event(sessionId, 'claude:status', { from, where: (item) => item.meta.runtimeStatus === 'starting' })
   assert.deepEqual(await call('claude.interruptTurn', { sessionId }), { ok: true })
   assert.deepEqual(await sending, { ok: true, aborted: true })
-  assert.equal((await ended(sessionId, from)).reason, 'interrupted')
+  const end = await ended(sessionId, from)
+  assert.equal(end.reason, 'interrupted')
+  assert.equal(Object.hasOwn(end, 'turnId'), false)
   assert.equal(agent.received('session/prompt').length, 0)
   const current = await state(sessionId)
   assert.equal(current.isStreaming, false)

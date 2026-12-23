@@ -7,7 +7,7 @@ import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 
-import { agents, call, closeAll, event, eventsOf, eventually, fake, mark, named, runtime, shown, started, state, turn } from './harness.mjs'
+import { agents, call, closeAll, event, eventsOf, eventually, fake, mark, named, promptTurnId, runtime, shown, started, state, turn, withoutAgent } from './harness.mjs'
 
 after(closeAll)
 
@@ -153,7 +153,7 @@ test('a turn the agent fails is shown as an error and the session goes on', asyn
   const failed = await turn(sessionId, 'say:partly\nerror:the model is overloaded')
 
   assert.deepEqual(failed.answer, { ok: true, accepted: true, queued: false })
-  assert.deepEqual(failed.end, { reason: 'error' })
+  assert.deepEqual(failed.end, { reason: 'error', turnId: promptTurnId(failed.end) })
   assert.deepEqual(named(failed.events, 'claude:error'), [{ sessionId, error: 'Antigravity: the model is overloaded' }])
   assert.equal(named(failed.events, 'claude:result').length, 0)
   const current = await state(sessionId)
@@ -174,6 +174,29 @@ test('an agent that loses its sign-in during a session says how to sign in', asy
     sessionId,
     error: 'Antigravity is not signed in on this machine. Run "agy login" in a terminal there, then try again.',
   }])
+})
+
+test('a missing program ends the turn without a prompt identifier', async () => {
+  const agent = fake()
+  const sessionId = await started(agent)
+  await call('claude.restSession', { sessionId })
+  withoutAgent(agent.id)
+
+  const { answer, end } = await turn(sessionId, 'never sent')
+  assert.equal(answer.code, 'agent_not_found')
+  assert.deepEqual(end, { reason: 'error' })
+  assert.equal(agent.received('session/prompt').length, 0)
+})
+
+test('a failed load ends the turn without a prompt identifier', async () => {
+  const sessionId = await started(fake())
+  await call('claude.restSession', { sessionId })
+  const locked = fake({ FAKE_ACP_AUTH: '1' })
+  const loadFailure = await turn(sessionId, 'still not sent')
+  assert.equal(loadFailure.answer.code, 'sign_in_required')
+  assert.deepEqual(loadFailure.end, { reason: 'error' })
+  assert.equal(locked.received('session/load').length, 1)
+  assert.equal(locked.received('session/prompt').length, 0)
 })
 
 test('pictures for an agent that takes none are refused before anything is sent', async () => {

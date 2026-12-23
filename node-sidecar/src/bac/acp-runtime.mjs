@@ -2,6 +2,7 @@
 // one process and talks to it over the Agent Client Protocol; what the agent reports becomes the
 // session events and state every client of the agent session methods already reads.
 
+import { randomBytes } from 'node:crypto'
 import { statSync } from 'node:fs'
 
 import { sendEvent } from '../lib/protocol.mjs'
@@ -1168,11 +1169,12 @@ function endTurn(record, turn, outcome) {
   record.streaming = false
   clearRuntimeStatus(record)
   if (gone) return { ok: true, aborted: true }
+  const identity = turn.turnId ? { turnId: turn.turnId } : {}
   if (outcome.reason === 'error') {
     addMessage(record, 'system', `Error: ${outcome.error}`)
     sendEvent('claude:error', { sessionId, error: outcome.error })
     emitStatus(record)
-    sendEvent('claude:turn-end', { sessionId, payload: { reason: 'error' } })
+    sendEvent('claude:turn-end', { sessionId, payload: { reason: 'error', ...identity } })
     return { ok: false, error: outcome.error, ...(outcome.code ? { code: outcome.code } : {}), ...(outcome.signIn ? { signIn: outcome.signIn } : {}) }
   }
   record.totalUsage = { ...(record.totalUsage ?? {}), numTurns: (record.totalUsage?.numTurns ?? 0) + 1 }
@@ -1188,7 +1190,12 @@ function endTurn(record, turn, outcome) {
   emitStatus(record)
   sendEvent('claude:turn-end', {
     sessionId,
-    payload: { reason: outcome.reason, ...(outcome.reason === 'completed' ? { result: turn.result } : {}), sdkSessionId: record.sdkSessionId },
+    payload: {
+      reason: outcome.reason,
+      ...(outcome.reason === 'completed' ? { result: turn.result } : {}),
+      sdkSessionId: record.sdkSessionId,
+      ...identity,
+    },
   })
   return outcome.reason === 'completed' ? { ok: true } : { ok: true, aborted: true }
 }
@@ -1211,6 +1218,7 @@ async function runTurn(record, params, onAccepted) {
       setRuntimeStatus(record, 'waiting_for_api')
       const answer = connection.request('session/prompt', { sessionId: record.sdkSessionId, prompt })
       turn.sent = true
+      turn.turnId = `batp-${randomBytes(16).toString('hex')}`
       onAccepted()
       const result = await answer
       const usage = result?.usage

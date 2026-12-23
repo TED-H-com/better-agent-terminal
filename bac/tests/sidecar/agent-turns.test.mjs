@@ -4,7 +4,7 @@
 import * as assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 
-import { call, closeAll, event, eventsOf, fake, mark, named, shown, started, state, turn } from './harness.mjs'
+import { call, closeAll, event, eventsOf, fake, mark, named, promptTurnId, shown, started, state, turn } from './harness.mjs'
 
 after(closeAll)
 
@@ -62,8 +62,12 @@ test('an answer is streamed, kept as a message and ends the turn', async () => {
   const { answer, end, events } = await turn(sessionId, 'say:Hello there', { clientMessageId: 'message-1' })
 
   assert.deepEqual(answer, { ok: true, accepted: true, queued: false })
-  const { sdkSessionId } = (await state(sessionId)).meta
-  assert.deepEqual(end, { reason: 'completed', result: 'Hello there', sdkSessionId })
+  const current = await state(sessionId)
+  const { sdkSessionId } = current.meta
+  const turnId = promptTurnId(end)
+  assert.deepEqual(end, { reason: 'completed', result: 'Hello there', sdkSessionId, turnId })
+  const otherEvents = events.filter((item) => item.name !== 'claude:turn-end')
+  assert.equal(JSON.stringify([answer, otherEvents, current]).includes(turnId), false)
 
   // The message the user sent is shown under the id the client gave it.
   const messages = named(events, 'claude:message').map((item) => item.message)
@@ -90,7 +94,6 @@ test('an answer is streamed, kept as a message and ends the turn', async () => {
   assert.equal(result.result.stop_reason, 'end_turn')
   assert.equal(result.result.session_id, sdkSessionId)
 
-  const current = await state(sessionId)
   assert.deepEqual(shown(current.messages), [{ user: 'say:Hello there' }, { assistant: 'Hello there' }])
   assert.equal(current.isStreaming, false)
   assert.equal(current.streamingText, '')
@@ -100,10 +103,11 @@ test('an answer is streamed, kept as a message and ends the turn', async () => {
 test('later turns continue the conversation in the same process', async () => {
   const agent = fake()
   const sessionId = await started(agent)
-  await turn(sessionId, 'first')
-  await turn(sessionId, 'second')
+  const first = await turn(sessionId, 'first')
+  const second = await turn(sessionId, 'second')
   const third = await turn(sessionId, 'say:third answer')
 
+  assert.equal(new Set([first, second, third].map(({ end }) => promptTurnId(end))).size, 3)
   assert.equal(third.end.result, 'third answer')
   const prompts = agent.received('session/prompt')
   assert.deepEqual(prompts.map((frame) => frame.params.prompt), [
@@ -264,9 +268,11 @@ test('the same message sent twice runs one turn', async () => {
   const first = await turn(sessionId, 'say:once', { clientMessageId: 'retry-1' })
   assert.equal(first.end.reason, 'completed')
 
+  await new Promise((resolve) => setImmediate(resolve))
   const again = await call('claude.sendMessage', { sessionId, prompt: 'say:once', clientMessageId: 'retry-1' })
-  assert.equal(again.ok, true)
-  assert.equal(again.duplicate, true)
+  assert.deepEqual(again, { ok: true, duplicate: true })
+  assert.equal(named(eventsOf(sessionId), 'claude:turn-end').length, 1)
+  promptTurnId(first.end)
   assert.equal(agent.received('session/prompt').length, 1)
   assert.equal((await state(sessionId)).messages.filter((item) => item.role === 'user').length, 1)
 
@@ -277,7 +283,12 @@ test('the same message sent twice runs one turn', async () => {
   assert.deepEqual(await call('claude.sendMessage', { sessionId, prompt: 'wait', clientMessageId: 'retry-2' }),
     { ok: true, duplicate: true, pending: true })
   await call('claude.interruptTurn', { sessionId })
-  await event(sessionId, 'claude:turn-end', { from })
+  const { payload } = await event(sessionId, 'claude:turn-end', { from })
+  await new Promise((resolve) => setImmediate(resolve))
+  const repeated = await call('claude.sendMessage', { sessionId, prompt: 'wait', clientMessageId: 'retry-2' })
+  assert.deepEqual(repeated, { ok: true, aborted: true, duplicate: true })
+  assert.equal(named(eventsOf(sessionId, from), 'claude:turn-end').length, 1)
+  promptTurnId(payload)
   assert.equal(agent.received('session/prompt').length, 2)
 })
 
@@ -288,6 +299,7 @@ test('both agents run side by side, each in its own process', async () => {
   const second = await started(grok)
   const [one, two] = await Promise.all([turn(first, 'say:from the first'), turn(second, 'say:from the second')])
 
+  assert.notEqual(promptTurnId(one.end), promptTurnId(two.end))
   assert.equal(one.end.result, 'from the first')
   assert.equal(two.end.result, 'from the second')
   assert.deepEqual((await state(second)).agent, { id: 'grok', name: 'Grok', version: '0.0.1' })

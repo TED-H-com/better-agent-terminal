@@ -7,7 +7,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 
-import { call, closeAll, event, eventsOf, eventually, fake, mark, named, shown, started, state, turn } from './harness.mjs'
+import { call, closeAll, event, eventsOf, eventually, fake, mark, named, promptTurnId, shown, started, state, turn } from './harness.mjs'
 import { HISTORY_PAGE_MAX_BYTES, HISTORY_RESPONSE_MAX_BYTES } from '../../../node-sidecar/src/lib/history-page.mjs'
 
 after(closeAll)
@@ -126,6 +126,7 @@ test('an earlier conversation is continued in a new session with its timeline', 
     { tool: 'execute', title: 'look', status: 'completed', result: 'ran look' },
     { assistant: 'found it' },
   ])
+  assert.doesNotMatch(JSON.stringify([resumed, eventsOf(sessionId, from)]), /"turnId"|batp-[0-9a-f]{32}/)
   assert.deepEqual(named(eventsOf(sessionId, from), 'claude:history'), [{ sessionId, items: resumed.items }])
   // Loading tells the timeline only once, as history: none of it is sent as if it happened now.
   assert.deepEqual(eventsOf(sessionId, from).map((item) => item.name).filter((name) => /message|stream|tool/.test(name)), [])
@@ -304,7 +305,7 @@ test('a turn whose agent is lost ends with an error, and the next message loads 
 
   const lost = await turn(sessionId, 'say:half\ncrash')
   assert.deepEqual(lost.answer, { ok: true, accepted: true, queued: false })
-  assert.deepEqual(lost.end, { reason: 'error' })
+  assert.deepEqual(lost.end, { reason: 'error', turnId: promptTurnId(lost.end) })
   assert.deepEqual(named(lost.events, 'claude:error'), [{ sessionId, error: 'Antigravity ended (code 3)' }])
   const current = await state(sessionId)
   assert.deepEqual(shown(current.messages).slice(-2), [{ assistant: 'half' }, { system: 'Error: Antigravity ended (code 3)' }])

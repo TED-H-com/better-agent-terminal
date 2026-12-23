@@ -124,6 +124,11 @@ export async function turn(sessionId, prompt, extra = {}) {
   return { answer, end: end.payload, events: eventsOf(sessionId, from) }
 }
 
+export function promptTurnId(payload) {
+  assert.match(payload.turnId, /^batp-[0-9a-f]{32}$/)
+  return payload.turnId
+}
+
 export const state = (sessionId) => call('claude.getSessionState', { sessionId })
 
 // What a timeline shows, without the ids and times that differ from run to run.
