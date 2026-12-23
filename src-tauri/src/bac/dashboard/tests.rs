@@ -1046,108 +1046,336 @@ fn a_suggested_name_becomes_one_safe_file_name() {
     let name = safe_name(&long);
     assert_eq!(name.chars().count(), 200);
     assert_eq!(name, format!("{}.json", "x".repeat(195)));
+    // The limit counts bytes of UTF-8: two-byte letters fit a hundred times.
     let wide = "é".repeat(500);
-    assert_eq!(safe_name(&wide), "é".repeat(200));
+    assert_eq!(safe_name(&wide), "é".repeat(100));
 }
 
 #[test]
-fn a_download_never_replaces_an_existing_file() {
-    use download::place;
-    let root = tempfile::tempdir().unwrap();
-    let dir = root.path().join("Downloads");
-    let first = place(&dir, "report.json").unwrap();
-    assert!(dir.is_dir(), "a missing folder is created");
-    assert_eq!(first, dir.join("report.json"));
-    fs::write(&first, "one").unwrap();
-    let second = place(&dir, "report.json").unwrap();
-    assert_eq!(second, dir.join("report (1).json"));
-    fs::write(&second, "two").unwrap();
+fn a_long_name_fits_in_two_hundred_bytes_and_keeps_its_extension() {
+    use download::safe_name;
+    let chinese = format!("{}.json", "報".repeat(300));
+    let name = safe_name(&chinese);
+    assert!(name.len() <= 200, "{} bytes", name.len());
+    assert!(name.ends_with(".json"));
+    let stem = name.strip_suffix(".json").unwrap();
+    assert!(!stem.is_empty() && stem.chars().all(|c| c == '報'));
+    assert_eq!(stem.chars().count(), (200 - ".json".len()) / 3);
+    let mixed = format!("a{}.md", "é".repeat(300));
+    let name = safe_name(&mixed);
+    assert!(name.len() <= 200 && name.ends_with(".md") && name.starts_with('a'));
+}
+
+#[test]
+fn a_windows_device_name_gets_a_leading_underscore() {
+    use download::safe_name;
+    for (suggested, name) in [
+        ("CON", "_CON"),
+        ("con.txt", "_con.txt"),
+        ("Prn.json", "_Prn.json"),
+        ("aux", "_aux"),
+        ("NUL.tar.gz", "_NUL.tar.gz"),
+        ("COM1", "_COM1"),
+        ("com9.log", "_com9.log"),
+        ("LPT1.txt", "_LPT1.txt"),
+        ("lPt9", "_lPt9"),
+        ("dir/CON.txt", "_CON.txt"),
+        ("CONSOLE.txt", "CONSOLE.txt"),
+        ("COM10.txt", "COM10.txt"),
+        ("COM0", "COM0"),
+        ("LPT", "LPT"),
+        ("report-con.txt", "report-con.txt"),
+    ] {
+        assert_eq!(safe_name(suggested), name, "{suggested:?}");
+    }
+}
+
+const OTHER_BLOB: &str = "blob:http://127.0.0.1:31337/0b6f0f3c-0000-4000-8000-000000000001";
+
+struct Staged {
+    root: tempfile::TempDir,
+    downloads: download::Downloads,
+    nav: std::sync::Mutex<Navigation>,
+}
+
+impl Staged {
+    fn new() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let staging = root.path().join("data/bac/dashboard-downloads");
+        Self {
+            downloads: download::Downloads::new(Some(staging)),
+            root,
+            nav: std::sync::Mutex::new(signed_in()),
+        }
+    }
+    fn staging(&self) -> PathBuf {
+        self.root.path().join("data/bac/dashboard-downloads")
+    }
+    fn folder(&self) -> PathBuf {
+        self.root.path().join("Downloads")
+    }
+    fn request(&self, address: &str, name: &str) -> download::Request {
+        self.downloads.request(
+            &self.nav,
+            address,
+            Some(std::ffi::OsStr::new(name)),
+            Some(self.folder()),
+        )
+    }
+    fn save(&self, address: &str, name: &str) -> PathBuf {
+        match self.request(address, name) {
+            download::Request::Save(path) => path,
+            _ => panic!("not accepted: {address}"),
+        }
+    }
+    fn stages(&self) -> Vec<PathBuf> {
+        fs::read_dir(self.staging())
+            .map(|entries| entries.map(|e| e.unwrap().path()).collect())
+            .unwrap_or_default()
+    }
+}
+
+// Every entry of a folder with its bytes, to compare a folder before and after.
+fn listing(dir: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut entries: Vec<_> = fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .map(|e| {
+                    let path = e.unwrap().path();
+                    let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                    (name, fs::read(&path).unwrap_or_default())
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    entries.sort();
+    entries
+}
+
+#[test]
+fn a_download_is_written_into_a_new_directory_of_its_own() {
+    let rig = Staged::new();
+    assert!(rig.stages().is_empty());
+    let first = rig.save(BLOB, "report.json");
+    let stage = first.parent().unwrap().to_path_buf();
+    assert_eq!(first.file_name().unwrap(), "report.json");
     assert_eq!(
-        place(&dir, "report.json").unwrap(),
-        dir.join("report (2).json")
+        rig.stages(),
+        std::slice::from_ref(&stage),
+        "one directory that did not exist"
     );
-    assert_eq!(fs::read_to_string(&first).unwrap(), "one");
-    fs::write(dir.join("notes"), "").unwrap();
-    assert_eq!(place(&dir, "notes").unwrap(), dir.join("notes (1)"));
+    assert!(stage.is_dir() && fs::read_dir(&stage).unwrap().next().is_none());
+    assert!(!rig.folder().exists(), "the Downloads folder is untouched");
     #[cfg(unix)]
     {
-        std::os::unix::fs::symlink(root.path().join("absent"), dir.join("link.txt")).unwrap();
-        assert_eq!(place(&dir, "link.txt").unwrap(), dir.join("link (1).txt"));
+        use std::os::unix::fs::PermissionsExt;
+        let mode = fs::metadata(&stage).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
     }
-    let long = format!("{}.json", "x".repeat(195));
-    fs::write(dir.join(&long), "").unwrap();
-    let next = place(&dir, &long).unwrap();
-    let next = next.file_name().unwrap().to_str().unwrap();
-    assert_eq!(next, format!("{} (1).json", "x".repeat(191)));
-    assert_eq!(next.chars().count(), 200);
-    let blocked = root.path().join("file");
-    fs::write(&blocked, "").unwrap();
-    assert!(place(&blocked.join("Downloads"), "report.json").is_err());
+    let second = rig.save(OTHER_BLOB, "report.json");
+    assert_ne!(second.parent().unwrap(), stage);
+    assert_eq!(rig.stages().len(), 2);
 }
 
 #[test]
-fn downloads_are_saved_once_and_a_failure_leaves_no_file() {
-    use download::{Done, Downloads, Request};
-    let root = tempfile::tempdir().unwrap();
-    let dir = root.path().join("Downloads");
-    let downloads = Downloads::default();
-    let suggested = Some(std::ffi::OsStr::new("report.json"));
-    let request = |nav: &std::sync::Mutex<Navigation>, address: &str, dir: Option<PathBuf>| {
-        downloads.request(nav, address, suggested, dir)
-    };
-    let file = Url::from_file_path(root.path().join("entry.html")).unwrap();
+fn a_finished_download_moves_into_downloads_and_its_directory_goes() {
+    let rig = Staged::new();
+    let staged = rig.save(BLOB, "report.json");
+    fs::write(&staged, "{}").unwrap();
+    let saved = rig.folder().join("report.json");
+    assert_eq!(
+        rig.downloads.finish(BLOB, true),
+        Some(download::Done::Saved(saved.clone()))
+    );
+    assert_eq!(fs::read_to_string(&saved).unwrap(), "{}");
+    assert!(rig.stages().is_empty(), "the staging directory is removed");
+    assert_eq!(rig.downloads.finish(BLOB, true), None, "reported once");
+    let again = rig.save(BLOB, "report.json");
+    fs::write(&again, "[]").unwrap();
+    assert_eq!(
+        rig.downloads.finish(BLOB, true),
+        Some(download::Done::Saved(rig.folder().join("report (1).json")))
+    );
+    assert_eq!(fs::read_to_string(&saved).unwrap(), "{}");
+}
+
+#[test]
+fn a_file_that_appears_under_the_name_meanwhile_is_never_touched() {
+    let rig = Staged::new();
+    let staged = rig.save(BLOB, "report.json");
+    fs::create_dir_all(rig.folder()).unwrap();
+    let foreign = rig.folder().join("report.json");
+    fs::write(&foreign, b"another program\x00\xff").unwrap();
+    fs::write(&staged, "{}").unwrap();
+    let landed = rig.folder().join("report (1).json");
+    assert_eq!(
+        rig.downloads.finish(BLOB, true),
+        Some(download::Done::Saved(landed.clone()))
+    );
+    assert_eq!(fs::read(&foreign).unwrap(), b"another program\x00\xff");
+    assert_eq!(fs::read_to_string(&landed).unwrap(), "{}");
+    assert!(rig.stages().is_empty());
+}
+
+#[test]
+fn a_failed_download_leaves_the_downloads_folder_as_it_was() {
+    let rig = Staged::new();
+    fs::create_dir_all(rig.folder()).unwrap();
+    fs::write(rig.folder().join("report.json"), "foreign").unwrap();
+    let before = listing(&rig.folder());
+    let staged = rig.save(BLOB, "report.json");
+    fs::write(&staged, "partial").unwrap();
+    assert_eq!(
+        rig.downloads.finish(BLOB, false),
+        Some(download::Done::Failed("report.json".into()))
+    );
+    assert_eq!(listing(&rig.folder()), before);
+    assert!(rig.stages().is_empty());
+    // Success without a written file is a failure as well.
+    rig.save(BLOB, "report.json");
+    assert_eq!(
+        rig.downloads.finish(BLOB, true),
+        Some(download::Done::Failed("report.json".into()))
+    );
+    assert_eq!(listing(&rig.folder()), before);
+    assert!(rig.stages().is_empty());
+    // Without a Downloads folder nothing is created there either.
+    let empty = Staged::new();
+    empty.save(BLOB, "report.json");
+    assert!(empty.downloads.finish(BLOB, false).unwrap().failed());
+    assert!(!empty.folder().exists() && empty.stages().is_empty());
+}
+
+#[test]
+fn without_links_the_download_is_copied_beside_foreign_files() {
+    let rig = Staged::new();
+    fs::create_dir_all(rig.folder()).unwrap();
+    fs::write(rig.folder().join("report.json"), "foreign").unwrap();
+    let staged = rig.save(BLOB, "report.json");
+    fs::write(&staged, "ours").unwrap();
+    let tried = RefCell::new(Vec::new());
+    let done = rig.downloads.finish_with(BLOB, true, |_, candidate| {
+        tried.borrow_mut().push(candidate.to_path_buf());
+        Err(std::io::ErrorKind::Unsupported.into())
+    });
+    let landed = rig.folder().join("report (1).json");
+    assert_eq!(done, Some(download::Done::Saved(landed.clone())));
+    assert_eq!(
+        tried.into_inner(),
+        [rig.folder().join("report.json"), landed.clone()]
+    );
+    assert_eq!(fs::read_to_string(&landed).unwrap(), "ours");
+    assert_eq!(
+        fs::read_to_string(rig.folder().join("report.json")).unwrap(),
+        "foreign"
+    );
+    assert!(rig.stages().is_empty());
+}
+
+#[test]
+fn a_downloads_folder_taken_by_a_file_fails_and_keeps_the_file() {
+    let rig = Staged::new();
+    fs::write(rig.folder(), "a file where the folder belongs").unwrap();
+    let staged = rig.save(BLOB, "report.json");
+    fs::write(&staged, "{}").unwrap();
+    assert_eq!(
+        rig.downloads.finish(BLOB, true),
+        Some(download::Done::Failed("report.json".into()))
+    );
+    assert_eq!(
+        fs::read_to_string(rig.folder()).unwrap(),
+        "a file where the folder belongs"
+    );
+    assert!(rig.stages().is_empty());
+}
+
+#[test]
+fn closing_the_window_removes_the_pending_staging_directories() {
+    let rig = Staged::new();
+    let first = rig.save(BLOB, "report.json");
+    fs::write(&first, "partial").unwrap();
+    rig.save(OTHER_BLOB, "notes.md");
+    assert_eq!(rig.stages().len(), 2);
+    let Staged {
+        root, downloads, ..
+    } = rig;
+    drop(downloads);
+    let staging = root.path().join("data/bac/dashboard-downloads");
+    assert_eq!(fs::read_dir(&staging).unwrap().count(), 0);
+}
+
+#[test]
+fn downloads_are_refused_before_sign_in_from_other_origins_and_without_a_place() {
+    use download::{Downloads, Request};
+    let rig = Staged::new();
+    let file = Url::from_file_path(rig.root.path().join("entry.html")).unwrap();
     let before = std::sync::Mutex::new(Navigation::File(file));
+    let name = Some(std::ffi::OsStr::new("report.json"));
+    let folder = Some(rig.folder());
     assert!(matches!(
-        request(&before, BLOB, Some(dir.clone())),
+        rig.downloads.request(&before, BLOB, name, folder.clone()),
         Request::Refused
     ));
-    let nav = std::sync::Mutex::new(signed_in());
     assert!(matches!(
-        request(&nav, "https://example.com/x", Some(dir.clone())),
+        rig.request("https://example.com/x", "report.json"),
         Request::Refused
     ));
-    assert!(!dir.exists(), "a refused download creates nothing");
+    assert!(
+        rig.stages().is_empty(),
+        "a refused download creates nothing"
+    );
     assert!(matches!(
-        request(&nav, BLOB, None),
+        rig.downloads.request(&rig.nav, BLOB, name, None),
         Request::Failed(name) if name == "report.json"
     ));
-
-    let Request::Save(first) = request(&nav, BLOB, Some(dir.clone())) else {
-        panic!("not accepted");
-    };
-    assert_eq!(first, dir.join("report.json"));
-    fs::write(&first, "{}").unwrap();
-    let other = format!("{BLOB}1");
-    let Request::Save(second) = request(&nav, &other, Some(dir.clone())) else {
-        panic!("not accepted");
-    };
-    assert_eq!(second, dir.join("report (1).json"));
+    let nowhere = Downloads::new(None);
+    assert!(matches!(
+        nowhere.request(&rig.nav, BLOB, name, folder.clone()),
+        Request::Failed(name) if name == "report.json"
+    ));
+    let blocked = rig.root.path().join("blocked");
+    fs::write(&blocked, "").unwrap();
+    let unplaceable = Downloads::new(Some(blocked.join("staging")));
+    assert!(matches!(
+        unplaceable.request(&rig.nav, BLOB, name, folder),
+        Request::Failed(_)
+    ));
+    assert!(rig.stages().is_empty() && !rig.folder().exists());
     assert_eq!(
-        downloads.finish(BLOB, true),
-        Some(Done::Saved(first.clone()))
-    );
-    assert_eq!(downloads.finish(BLOB, true), None, "reported once");
-    fs::write(&second, "partial").unwrap();
-    assert_eq!(
-        downloads.finish(&other, false),
-        Some(Done::Failed("report (1).json".into()))
-    );
-    assert!(!second.exists(), "no partial file stays");
-    assert_eq!(fs::read_to_string(&first).unwrap(), "{}");
-
-    let Request::Save(third) = request(&nav, BLOB, Some(dir.clone())) else {
-        panic!("not accepted");
-    };
-    assert_eq!(
-        downloads.finish(BLOB, true),
-        Some(Done::Failed("report (1).json".into())),
-        "success without a file is a failure"
-    );
-    assert!(!third.exists());
-    assert_eq!(
-        downloads.finish("http://127.0.0.1:31337/other", false),
+        rig.downloads.finish("http://127.0.0.1:31337/other", false),
         None
     );
+}
+
+#[test]
+fn a_repeated_name_counts_up_within_two_hundred_bytes() {
+    let rig = Staged::new();
+    fs::create_dir_all(rig.folder()).unwrap();
+    fs::write(rig.folder().join("notes"), "").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(
+        rig.root.path().join("absent"),
+        rig.folder().join("link.txt"),
+    )
+    .unwrap();
+    let long = format!("{}.json", "x".repeat(195));
+    fs::write(rig.folder().join(&long), "").unwrap();
+    let mut expected = vec![
+        ("notes", "notes (1)".to_owned()),
+        (long.as_str(), format!("{} (1).json", "x".repeat(191))),
+    ];
+    #[cfg(unix)]
+    expected.push(("link.txt", "link (1).txt".to_owned()));
+    for (name, landed) in expected {
+        let staged = rig.save(BLOB, name);
+        fs::write(&staged, "new").unwrap();
+        assert_eq!(
+            rig.downloads.finish(BLOB, true),
+            Some(download::Done::Saved(rig.folder().join(&landed))),
+            "{name}"
+        );
+        assert!(landed.len() <= 200);
+    }
 }
 
 #[test]

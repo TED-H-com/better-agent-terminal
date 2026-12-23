@@ -1,23 +1,32 @@
-//! The Dashboard's downloads: accepted only from the signed-in Dashboard and
-//! saved under a safe, unused name in the person's Downloads folder.
+//! The Dashboard's downloads: accepted only from the signed-in Dashboard,
+//! written into a directory of their own and then moved under a safe, unused
+//! name into the person's Downloads folder without replacing anything.
 use super::window::Navigation;
 use std::{
     ffi::OsStr,
-    fs, io,
+    fs::{self, File},
+    io::{self, Write},
     path::{Path, PathBuf},
     sync::Mutex,
 };
 
+// Bytes of UTF-8: every common filesystem accepts a name of this length.
 const NAME_LIMIT: usize = 200;
 const EXTENSION_LIMIT: usize = 20;
 const FALLBACK: &str = "download";
 // Windows refuses these in a file name, and a colon names a data stream there.
 const RESERVED: [char; 9] = ['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
+// Windows opens a device instead of a file for these stems, whatever the extension.
+const DEVICES: [&str; 22] = [
+    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+];
 // Enough for every realistic repeat; a full directory refuses the download.
 const ATTEMPTS: u32 = 10_000;
 
 /// The suggested name without a directory part, separators, control
-/// characters or leading dots, at most [`NAME_LIMIT`] characters, never empty.
+/// characters or leading dots, never a Windows device name, at most
+/// [`NAME_LIMIT`] bytes, never empty.
 pub(super) fn safe_name(suggested: &str) -> String {
     let last = suggested.rsplit(['/', '\\']).next().unwrap_or_default();
     let cleaned: String = last
@@ -28,7 +37,13 @@ pub(super) fn safe_name(suggested: &str) -> String {
     let trimmed = cleaned
         .trim_start_matches(|c: char| c == '.' || c.is_whitespace())
         .trim_end_matches(|c: char| c == '.' || c.is_whitespace());
-    let (stem, extension) = split(trimmed);
+    let device = trimmed.split('.').next().unwrap_or_default().trim_end();
+    let named = if DEVICES.iter().any(|d| d.eq_ignore_ascii_case(device)) {
+        format!("_{trimmed}")
+    } else {
+        trimmed.to_owned()
+    };
+    let (stem, extension) = split(&named);
     if stem.is_empty() {
         return FALLBACK.into();
     }
@@ -50,9 +65,15 @@ fn split(name: &str) -> (&str, &str) {
 
 fn fit(stem: &str, suffix: &str, extension: &str) -> String {
     let dot = usize::from(!extension.is_empty());
-    let room = NAME_LIMIT - suffix.chars().count() - dot - extension.chars().count();
-    let stem: String = stem.chars().take(room).collect();
-    let mut name = format!("{}{suffix}", stem.trim_end());
+    let room = NAME_LIMIT - suffix.len() - dot - extension.len();
+    // Cut at a character boundary.
+    let end = stem
+        .char_indices()
+        .map(|(at, c)| at + c.len_utf8())
+        .take_while(|end| *end <= room)
+        .last()
+        .unwrap_or(0);
+    let mut name = format!("{}{suffix}", stem[..end].trim_end());
     if !extension.is_empty() {
         name.push('.');
         name.push_str(extension);
@@ -60,25 +81,73 @@ fn fit(stem: &str, suffix: &str, extension: &str) -> String {
     name
 }
 
-/// A path for `name` in `dir` that does not exist yet: `name.ext`, then
-/// `name (1).ext`, `name (2).ext`, … The directory is created when missing.
-pub(super) fn place(dir: &Path, name: &str) -> io::Result<PathBuf> {
+/// Creates a new directory below `staging` that nothing else has used,
+/// readable only by the person on Unix.
+fn stage(staging: &Path) -> io::Result<PathBuf> {
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.recursive(true).create(staging)?;
+    builder.recursive(false);
+    for _ in 0..ATTEMPTS {
+        let dir = staging.join(format!("{:032x}", rand::random::<u128>()));
+        match builder.create(&dir) {
+            Ok(()) => return Ok(dir),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::ErrorKind::AlreadyExists.into())
+}
+
+/// Moves the staged file into `dir` under `name.ext`, `name (1).ext`, … and
+/// never replaces anything: `link` makes the new name, and where it cannot,
+/// a new file is created and filled with a copy.
+fn deliver(
+    staged: &Path,
+    dir: &Path,
+    link: impl Fn(&Path, &Path) -> io::Result<()>,
+) -> io::Result<PathBuf> {
     fs::create_dir_all(dir)?;
-    let (stem, extension) = split(name);
+    let name = staged.file_name().unwrap_or_default().to_string_lossy();
+    let (stem, extension) = split(&name);
     for attempt in 0..ATTEMPTS {
         let suffix = match attempt {
             0 => String::new(),
             n => format!(" ({n})"),
         };
-        let path = dir.join(fit(stem, &suffix, extension));
-        // A dangling link also counts as taken.
-        match fs::symlink_metadata(&path) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(path),
+        let candidate = dir.join(fit(stem, &suffix, extension));
+        let made = match link(staged, &candidate) {
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => copy_new(staged, &candidate),
+            linked => linked,
+        };
+        match made {
+            Ok(()) => return Ok(candidate),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
             Err(e) => return Err(e),
-            Ok(_) => {}
         }
     }
     Err(io::ErrorKind::AlreadyExists.into())
+}
+
+fn copy_new(staged: &Path, candidate: &Path) -> io::Result<()> {
+    let mut source = File::open(staged)?;
+    let mut target = File::options()
+        .write(true)
+        .create_new(true)
+        .open(candidate)?;
+    let copied = io::copy(&mut source, &mut target)
+        .and_then(|_| target.flush())
+        .and_then(|_| target.sync_all());
+    if copied.is_err() {
+        drop(target);
+        // Created by this call a moment ago.
+        let _ = fs::remove_file(candidate);
+    }
+    copied
 }
 
 pub(super) enum Request {
@@ -93,15 +162,32 @@ pub(super) enum Done {
     Failed(String),
 }
 
+struct Pending {
+    address: String,
+    stage: PathBuf,
+    file: PathBuf,
+    folder: PathBuf,
+}
+
 /// The downloads one Dashboard window has started and not yet finished.
-#[derive(Default)]
 pub(super) struct Downloads {
-    pending: Mutex<Vec<(String, PathBuf)>>,
+    staging: Option<PathBuf>,
+    pending: Mutex<Vec<Pending>>,
 }
 
 impl Downloads {
+    /// `staging` is where this program creates a directory for each
+    /// download, inside its own data directory.
+    pub(super) fn new(staging: Option<PathBuf>) -> Self {
+        Self {
+            staging,
+            pending: Mutex::default(),
+        }
+    }
+
     /// Decides a download request. `dir` is the person's Downloads folder,
-    /// when the platform knows one.
+    /// when the platform knows one. An accepted download is written into a
+    /// new directory of its own.
     pub(super) fn request(
         &self,
         navigation: &Mutex<Navigation>,
@@ -113,33 +199,67 @@ impl Downloads {
             return Request::Refused;
         }
         let name = safe_name(&suggested.unwrap_or_default().to_string_lossy());
-        let Some(path) = dir.and_then(|dir| place(&dir, &name).ok()) else {
+        let (Some(folder), Some(staging)) = (dir, self.staging.as_deref()) else {
             return Request::Failed(name);
         };
         let Ok(mut pending) = self.pending.lock() else {
             return Request::Failed(name);
         };
-        pending.push((address.to_owned(), path.clone()));
-        Request::Save(path)
+        let Ok(stage) = stage(staging) else {
+            return Request::Failed(name);
+        };
+        let file = stage.join(&name);
+        pending.push(Pending {
+            address: address.to_owned(),
+            stage,
+            file: file.clone(),
+            folder,
+        });
+        Request::Save(file)
     }
 
-    /// Reports how an accepted download ended. A failed download leaves no
-    /// file behind. Other downloads are not this window's.
+    /// Reports how an accepted download ended. Other downloads are not this
+    /// window's.
     pub(super) fn finish(&self, address: &str, success: bool) -> Option<Done> {
-        let path = {
+        self.finish_with(address, success, |from, to| fs::hard_link(from, to))
+    }
+
+    /// [`Self::finish`] with the way a second name is made for a file. A
+    /// failed download never created anything in the Downloads folder, and
+    /// the staging directory is removed in every outcome.
+    pub(super) fn finish_with(
+        &self,
+        address: &str,
+        success: bool,
+        link: impl Fn(&Path, &Path) -> io::Result<()>,
+    ) -> Option<Done> {
+        let entry = {
             let mut pending = self.pending.lock().ok()?;
-            let index = pending.iter().position(|(a, _)| a == address)?;
-            pending.remove(index).1
+            let index = pending.iter().position(|p| p.address == address)?;
+            pending.remove(index)
         };
-        let saved = fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file());
-        if success && saved {
-            return Some(Done::Saved(path));
+        let written = fs::symlink_metadata(&entry.file).is_ok_and(|meta| meta.is_file());
+        let delivered = (success && written)
+            .then(|| deliver(&entry.file, &entry.folder, link).ok())
+            .flatten();
+        let _ = fs::remove_dir_all(&entry.stage);
+        Some(match delivered {
+            Some(path) => Done::Saved(path),
+            None => Done::Failed(file_name(&entry.file).into_owned()),
+        })
+    }
+}
+
+impl Drop for Downloads {
+    // A closed window cancels its downloads; their directories are this program's.
+    fn drop(&mut self) {
+        let pending = match self.pending.get_mut() {
+            Ok(pending) => pending,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        for entry in pending.drain(..) {
+            let _ = fs::remove_dir_all(&entry.stage);
         }
-        if saved {
-            let _ = fs::remove_file(&path);
-        }
-        let name = path.file_name().unwrap_or_default().to_string_lossy();
-        Some(Done::Failed(name.into_owned()))
     }
 }
 

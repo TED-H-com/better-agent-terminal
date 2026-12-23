@@ -138,7 +138,9 @@ fn builder<'a>(
     let navigation = Arc::new(Mutex::new(Navigation::File(file.clone())));
     let (state, saving) = (navigation.clone(), navigation.clone());
     let opener = app.clone();
-    let downloads = Downloads::default();
+    let staging = crate::app_data::app_data_dir_opt(app)
+        .map(|data| data.join("bac").join("dashboard-downloads"));
+    let downloads = Downloads::new(staging);
     WebviewWindowBuilder::new(app, label, WebviewUrl::External(file))
         .title("Dashboard")
         .inner_size(1180., 800.)
