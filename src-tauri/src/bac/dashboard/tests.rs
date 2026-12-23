@@ -274,6 +274,25 @@ fn concurrent_action_has_no_effect() {
     assert!(!dir.path().join("bac").exists());
 }
 
+#[test]
+fn a_refused_pick_reports_the_current_window_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = Controller::default();
+    let view = Views::default();
+    *app.last.lock().unwrap() = Reply {
+        window: true,
+        ..Reply::default()
+    };
+    // Closed while the picker was open; the name is never run.
+    view.pick.replace(Some(dir.path().join("other")));
+    let reply = app.act(dir.path(), &view, Op::Choose);
+    assert_eq!(reply.notice, Some(Notice::PickInvalid));
+    assert!(!reply.window);
+    view.visible.set(true);
+    view.pick.replace(Some(dir.path().join("other")));
+    assert!(app.act(dir.path(), &view, Op::Choose).window);
+}
+
 #[cfg(unix)]
 mod process {
     use super::*;

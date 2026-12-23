@@ -129,6 +129,8 @@ impl Controller {
                 Err(Notice::Failed) => Err(()),
                 Err(notice) => {
                     reply.notice = Some(notice);
+                    // The window may have closed while the picker was open.
+                    reply.window = windows.open();
                     return reply;
                 }
             },
