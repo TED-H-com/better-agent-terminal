@@ -1,0 +1,858 @@
+use super::*;
+use serde_json::{json, Value};
+use std::{
+    cell::{Cell, RefCell},
+    fs,
+    time::{Duration, Instant},
+};
+use window::{blocked, entry, last_window, Navigation};
+
+#[test]
+fn only_one_known_operation_is_accepted() {
+    for name in ["status", "choose", "start", "open", "stop"] {
+        assert!(request(&json!({"op":name})).is_ok());
+    }
+    for body in [
+        json!(null),
+        json!(["open"]),
+        json!({}),
+        json!({"op":1}),
+        json!({"op":"ensure"}),
+        json!({"op":"stop","confirmed":true}),
+        json!({"op":"choose","program":"other"}),
+    ] {
+        assert!(request(&body).is_err());
+    }
+}
+
+#[test]
+fn a_direct_launch_requires_the_platform_runtime_name() {
+    let root = tempfile::tempdir().unwrap();
+    let prefix = |name: &str, windows| launcher::program_prefix(&root.path().join(name), windows);
+    for (name, args) in [
+        ("batc", &["managed-runtime"][..]),
+        ("batc-managed-runtime", &[][..]),
+    ] {
+        assert_eq!(prefix(name, false), Some(args));
+        assert!(launcher::program_prefix(Path::new(name), false).is_none());
+        assert!(prefix(name, true).is_none());
+        for exe in [
+            format!("{name}.exe"),
+            format!("{}.EXE", name.to_ascii_uppercase()),
+        ] {
+            assert_eq!(prefix(&exe, true), Some(args));
+            assert!(prefix(&exe, false).is_none());
+        }
+    }
+    for name in [
+        "BATC",
+        "batc.cmd",
+        "batc.exe.bat",
+        "batc-other",
+        "BATC-managed-runtime",
+        "runtime.exe",
+        "batc-managed-runtime.cmd",
+        "batc-managed-runtime.BaT",
+        "runtime.CMD",
+    ] {
+        assert!(prefix(name, true).is_none());
+        assert!(prefix(name, false).is_none());
+    }
+}
+
+#[test]
+fn either_reserved_label_blocks_every_command() {
+    for name in ["bac-dashboard-", "bac-dashboard-1", "bac-dashboard-retired"] {
+        assert!(reserved(name));
+        assert!(blocked(name, "main"));
+        assert!(blocked("profile-2", name));
+    }
+    for name in ["main", "profile-2", "detached-3", "other-bac-dashboard-1"] {
+        assert!(!blocked(name, name));
+    }
+}
+
+#[test]
+fn last_application_window_excludes_the_dying_label_and_all_dashboards() {
+    let labels = ["main".to_string(), window::label(1), window::label(2)];
+    assert!(last_window("main", labels.iter()));
+    assert!(!last_window("bac-dashboard-1", labels.iter().skip(1)));
+    assert!(!last_window("detached-1", labels.iter()));
+    assert!(last_window("profile-1", labels.iter().skip(1)));
+}
+
+#[test]
+fn sign_in_requires_an_exact_regular_file() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("browser-handoffs");
+    fs::create_dir(&folder).unwrap();
+    let name = format!("{}.html", "a1".repeat(16));
+    let valid = folder.join(&name);
+    fs::write(&valid, "").unwrap();
+    assert_eq!(entry(root.path(), &valid), Url::from_file_path(&valid).ok());
+    let outside = root.path().join(&name);
+    for path in [
+        outside.clone(),
+        folder.join(name.to_uppercase()),
+        folder.join("a.html"),
+        folder.join(format!("{}.html", "g".repeat(32))),
+        folder.join(format!("{}.htm", "d".repeat(32))),
+    ] {
+        fs::write(&path, "").unwrap();
+        assert!(entry(root.path(), &path).is_none());
+    }
+    fs::remove_file(&valid).unwrap();
+    fs::create_dir(&valid).unwrap();
+    assert!(entry(root.path(), &valid).is_none());
+    #[cfg(unix)]
+    {
+        fs::remove_dir(&valid).unwrap();
+        std::os::unix::fs::symlink(outside, &valid).unwrap();
+        assert!(entry(root.path(), &valid).is_none());
+        fs::remove_file(&valid).unwrap();
+        fs::rename(&folder, root.path().join("previous")).unwrap();
+        std::os::unix::fs::symlink(root.path(), folder).unwrap();
+        assert!(entry(root.path(), &valid).is_none());
+
+        let real = root.path().join("real");
+        let alias = root.path().join("alias");
+        let real_root = real.join("central");
+        let alias_root = alias.join("central");
+        let relative = Path::new("browser-handoffs").join(&name);
+        let other = root.path().join("other/central").join(&relative);
+        let file = real_root.join(&relative);
+        for path in [&file, &other] {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "").unwrap();
+        }
+        std::os::unix::fs::symlink(&real, &alias).unwrap();
+        assert!(entry(&alias_root, &other).is_none());
+        let linked_root = root.path().join("linked-root");
+        std::os::unix::fs::symlink(&real_root, &linked_root).unwrap();
+        assert!(entry(&linked_root, &file).is_none());
+        let alias_file = alias_root.join(relative);
+        assert_eq!(entry(&alias_root, &file), Url::from_file_path(&file).ok());
+        assert_eq!(
+            entry(&real_root, &alias_file),
+            Url::from_file_path(&alias_file).ok()
+        );
+    }
+}
+
+#[test]
+fn first_navigation_recognises_the_decoded_file_path_once() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("one ' % é");
+    let file = Url::from_file_path(folder.join("entry.html")).unwrap();
+    let alternate = Url::parse(
+        &file
+            .as_str()
+            .replace("'", "%27")
+            .replace("%C3%A9", "%c3%a9"),
+    )
+    .unwrap();
+    assert_ne!(alternate, file);
+    for allowed in [&file, &alternate] {
+        let mut nav = Navigation::File(file.clone());
+        for denied in [
+            Url::from_file_path(folder.join("other.html")).unwrap(),
+            Url::parse(&format!("{file}?x")).unwrap(),
+            Url::parse(&format!("{file}#x")).unwrap(),
+            Url::parse(&format!("file://otherhost{}", file.path())).unwrap(),
+        ] {
+            assert!(!nav.allow(&denied));
+        }
+        assert!(nav.allow(allowed));
+        assert!(!nav.allow(&file));
+        assert!(!nav.allow(&alternate));
+    }
+}
+
+#[test]
+fn navigation_allows_one_file_one_handoff_and_only_the_dashboard_afterwards() {
+    let root = tempfile::tempdir().unwrap();
+    let file = Url::from_file_path(root.path().join("entry.html")).unwrap();
+    let origin = "http://127.0.0.1:31337";
+    let action = format!("{origin}/api/v1/browser-handoff");
+    let dashboard = format!("{origin}/dashboard/");
+    let mut nav = Navigation::File(file.clone());
+    let mut allow = |s: &str| nav.allow(&Url::parse(s).unwrap());
+    assert!(!allow(&action));
+    assert!(!allow(&dashboard));
+    assert!(!allow(&format!("{file}#other")));
+    assert!(allow(file.as_str()));
+    assert!(!allow(file.as_str()));
+    assert!(!allow(&dashboard));
+    for prefix in [
+        "https://127.0.0.1:31337",
+        "http://localhost:31337",
+        "http://127.0.0.2:31337",
+        "http://[::1]:31337",
+        "http://127.0.0.1",
+        "http://127.0.0.1:0",
+        "http://user@127.0.0.1:31337",
+        "http://:pw@127.0.0.1:31337",
+    ] {
+        assert!(!allow(&format!("{prefix}/api/v1/browser-handoff")));
+    }
+    for suffix in ["#", "?", "/", "?query", "?workbench=1", "#hash"] {
+        assert!(!allow(&format!("{action}{suffix}")));
+    }
+    assert!(allow(&action));
+    for denied in [
+        &action[..],
+        file.as_str(),
+        "http://127.0.0.1:31337/dashboard/other",
+        "http://localhost:31337/dashboard/",
+        "http://127.0.0.1:31338/dashboard/",
+        "http://user@127.0.0.1:31337/dashboard/",
+        "https://127.0.0.1:31337/dashboard/",
+        "data:text/plain,hello",
+    ] {
+        assert!(!allow(denied));
+        assert!(!allow(&format!("{denied}?workbench=1")));
+    }
+    for suffix in ["?workbench=1#/home", "?workbench=0", "?query", "?"] {
+        assert!(allow(&format!("{dashboard}{suffix}")), "{suffix}");
+    }
+    assert!(allow(&dashboard));
+    assert!(allow(&format!("{dashboard}#/home")));
+    assert!(!allow(&action));
+}
+
+#[derive(Default)]
+struct Views {
+    pick: RefCell<Option<PathBuf>>,
+    visible: Cell<bool>,
+    fail: Cell<bool>,
+    queued: Cell<bool>,
+    labels: RefCell<Vec<String>>,
+    focused: Cell<bool>,
+}
+
+impl Windows for Views {
+    fn choose(&self) -> Result<Option<PathBuf>, ()> {
+        Ok(self.pick.take())
+    }
+    fn open(&self) -> bool {
+        self.visible.get()
+    }
+    fn focus(&self) -> Result<(), ()> {
+        self.focused.set(true);
+        Ok(())
+    }
+    fn create(&self, label: &str, url: Url) -> Result<(), ()> {
+        assert_eq!(url.scheme(), "file");
+        self.labels.borrow_mut().push(label.into());
+        if self.fail.get() {
+            return Err(());
+        }
+        self.visible.set(true);
+        Ok(())
+    }
+    fn destroy_all(&self) -> Result<(), ()> {
+        if self.fail.get() {
+            return Err(());
+        }
+        if !self.queued.get() {
+            self.visible.set(false);
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn concurrent_action_has_no_effect() {
+    let view = Views::default();
+    let app = Controller::default();
+    let dir = tempfile::tempdir().unwrap();
+    let _held = app.sequence.lock().unwrap();
+    view.pick.replace(Some(dir.path().to_owned()));
+    let reply = app.act(dir.path(), &view, Op::Choose);
+    assert_eq!(reply.notice, Some(Notice::InProgress));
+    assert!(view.pick.borrow().is_some());
+    assert!(!dir.path().join("bac").exists());
+}
+
+#[cfg(unix)]
+mod process {
+    use super::*;
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    const CANARY: &str = "sensitive-output-canary";
+    const PROGRAM: &str = r#"#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+test -z "${PYTHONHOME-}${PYTHONPATH-}"
+case "$0" in
+  */batc) test "$1" = managed-runtime; shift ;;
+esac
+case "$1" in
+  describe) test "$#" = 1 ;;
+  browser|status|resume|stop) test "$#" = 3 && test "$2" = --data-dir && test "$3" = "$PWD/central" || exit 3 ;;
+  *) exit 4 ;;
+esac
+echo "$1" >> calls
+echo sensitive-output-canary >&2
+cat "$1.out"
+if test -f delay; then exec 1>&-; exec sleep 4; fi
+exit "$(cat "$1.code")"
+"#;
+
+    struct Rig {
+        root: tempfile::TempDir,
+        program: PathBuf,
+        app: Controller,
+        view: Views,
+    }
+
+    impl Rig {
+        fn new() -> Self {
+            Self::named("batc-managed-runtime")
+        }
+        fn named(name: &str) -> Self {
+            let root = tempfile::tempdir().unwrap();
+            let program = root.path().join(name);
+            fs::write(&program, PROGRAM).unwrap();
+            fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+            let rig = Self {
+                root,
+                program,
+                app: Controller::default(),
+                view: Views::default(),
+            };
+            rig.describe(true);
+            rig
+        }
+        fn write(&self, op: &str, code: u8, output: impl AsRef<[u8]>) {
+            fs::write(
+                self.root.path().join(format!("{op}.code")),
+                code.to_string(),
+            )
+            .unwrap();
+            fs::write(self.root.path().join(format!("{op}.out")), output).unwrap();
+        }
+        fn answer(&self, op: &str, code: u8, reply: Value) {
+            self.write(op, code, format!("{reply}\n"));
+        }
+        fn describe(&self, current: bool) {
+            self.answer(
+                "describe",
+                0,
+                json!({"protocol":1,"runtime_version":"0.2.21",
+                "features":if current { vec!["embedded_dashboard"] } else { vec![] },
+                "data_dir":self.root.path().join("central")}),
+            );
+        }
+        fn choose(&self) -> Reply {
+            self.view.pick.replace(Some(self.program.clone()));
+            self.act(Op::Choose)
+        }
+        fn act(&self, op: Op) -> Reply {
+            let reply = self.app.act(self.root.path(), &self.view, op);
+            let public = serde_json::to_string(&reply).unwrap();
+            assert!(!format!("{reply:?}{public}").contains(CANARY));
+            assert!(!public.contains("browser-handoffs") && !public.contains("31337"));
+            assert_eq!(
+                serde_json::from_str::<Value>(&public)
+                    .unwrap()
+                    .as_object()
+                    .unwrap()
+                    .len(),
+                6
+            );
+            reply
+        }
+        fn calls(&self) -> String {
+            fs::read_to_string(self.root.path().join("calls")).unwrap_or_default()
+        }
+        fn browser(&self) {
+            let folder = self.root.path().join("central/browser-handoffs");
+            fs::create_dir_all(&folder).unwrap();
+            let path = folder.join(format!("{}.html", "b".repeat(32)));
+            fs::write(&path, CANARY).unwrap();
+            self.answer("browser", 0, json!({"protocol":1,"handoff_file":path}));
+        }
+        fn error(&self, op: &str, code: &str, state: Value) {
+            self.answer(op,1,json!({"protocol":1,"error":code,"message":CANARY,"errno":null,"winerror":null,
+                "location":{"phase":"unknown","storage":"none"},"lifecycle":state,"recorded_data_step":4,"supported_data_step":3}));
+        }
+    }
+    fn lifecycle(state: &str) -> Value {
+        json!({"state":state,"requested_at":(state!="running").then_some(10),"stopped_at":(state=="stopped").then_some(11)})
+    }
+
+    #[test]
+    fn every_operation_uses_the_selected_programs_argument_order() {
+        for name in ["batc-managed-runtime", "batc"] {
+            let rig = Rig::named(name);
+            rig.answer(
+                "status",
+                0,
+                json!({"protocol":1,"lifecycle":lifecycle("running")}),
+            );
+            rig.error(
+                "resume",
+                "SERVICE_STILL_STOPPING",
+                lifecycle("stop_pending"),
+            );
+            rig.browser();
+            rig.answer(
+                "stop",
+                0,
+                json!({"protocol":1,"stopped":true,"lifecycle":lifecycle("stopped")}),
+            );
+            assert_eq!(rig.choose().runtime, Runtime::Ready, "{name}");
+            assert_eq!(rig.act(Op::Status).notice, None);
+            assert_eq!(rig.act(Op::Start).notice, Some(Notice::StillStopping));
+            assert!(rig.act(Op::Open).window);
+            assert_eq!(rig.act(Op::Stop).central, Central::Stopped);
+            assert_eq!(
+                rig.calls(),
+                "describe\ndescribe\nstatus\ndescribe\nresume\ndescribe\nbrowser\ndescribe\nstop\n"
+            );
+        }
+    }
+
+    #[test]
+    fn batc_keeps_the_selected_link_across_updates() {
+        let rig = Rig::named("batc");
+        let first = rig.root.path().join("first");
+        let next = rig.root.path().join("next");
+        fs::rename(&rig.program, &first).unwrap();
+        symlink(&first, &rig.program).unwrap();
+        assert_eq!(rig.choose().program.as_ref(), Some(&rig.program));
+        assert_eq!(
+            choice::load(rig.root.path()).unwrap().as_ref(),
+            Some(&rig.program)
+        );
+        fs::copy(&first, &next).unwrap();
+        fs::remove_file(&first).unwrap();
+        fs::remove_file(&rig.program).unwrap();
+        symlink(&next, &rig.program).unwrap();
+        rig.answer(
+            "status",
+            0,
+            json!({"protocol":1,"lifecycle":lifecycle("stopped")}),
+        );
+        assert_eq!(rig.act(Op::Status).central, Central::Stopped);
+        assert_eq!(rig.calls(), "describe\ndescribe\nstatus\n");
+    }
+
+    #[test]
+    fn batc_without_the_subcommand_is_outdated_for_a_pick_or_saved_choice() {
+        let rig = Rig::named("batc");
+        rig.write("describe", 2, "");
+        assert_eq!(rig.choose().notice, Some(Notice::PickOutdated));
+        choice::save(rig.root.path(), rig.program.clone()).unwrap();
+        assert_eq!(rig.act(Op::Status).runtime, Runtime::Outdated);
+        assert_eq!(rig.calls(), "describe\ndescribe\n");
+    }
+
+    fn assert_refused_pick(candidate: &Rig, path: &Path, calls: &str, notice: &str) {
+        let rig = Rig::new();
+        rig.choose();
+        rig.browser();
+        let previous = rig.act(Op::Open);
+        assert_eq!(previous.central, Central::Running);
+        assert_eq!(previous.runtime, Runtime::Ready);
+        let saved = rig.root.path().join("bac/dashboard.json");
+        let bytes = fs::read(&saved).unwrap();
+        rig.view.pick.replace(Some(path.to_owned()));
+        let reply = rig.act(Op::Choose);
+        assert_eq!(candidate.calls(), calls);
+        assert_eq!(rig.calls(), "describe\ndescribe\nbrowser\n");
+        assert_eq!(fs::read(&saved).unwrap(), bytes);
+        let previous = serde_json::to_value(previous).unwrap();
+        let mut expected = previous.clone();
+        expected["notice"] = json!(notice);
+        assert_eq!(serde_json::to_value(reply).unwrap(), expected);
+        assert_eq!(serde_json::to_value(rig.act(Op::Choose)).unwrap(), previous);
+        rig.answer(
+            "status",
+            0,
+            json!({"protocol":1,"lifecycle":lifecycle("running")}),
+        );
+        assert_eq!(serde_json::to_value(rig.act(Op::Status)).unwrap(), previous);
+        assert_eq!(
+            rig.calls(),
+            "describe\ndescribe\nbrowser\ndescribe\nstatus\n"
+        );
+    }
+
+    #[test]
+    fn a_pick_with_another_name_never_runs() {
+        let candidate = Rig::new();
+        let other = candidate.root.path().join("other");
+        fs::rename(&candidate.program, &other).unwrap();
+        assert_refused_pick(&candidate, &other, "", "pickInvalid");
+    }
+
+    #[test]
+    fn a_malformed_description_keeps_the_running_choice() {
+        let candidate = Rig::new();
+        candidate.write("describe", 0, "garbage");
+        assert_refused_pick(&candidate, &candidate.program, "describe\n", "pickInvalid");
+    }
+
+    #[test]
+    fn an_old_runtime_keeps_the_running_choice() {
+        let candidate = Rig::new();
+        candidate.write("describe", 2, "");
+        assert_refused_pick(&candidate, &candidate.program, "describe\n", "pickOutdated");
+    }
+
+    #[test]
+    fn a_saved_program_with_another_name_never_runs() {
+        let rig = Rig::new();
+        let other = rig.root.path().join("other");
+        fs::rename(&rig.program, &other).unwrap();
+        choice::save(rig.root.path(), other).unwrap();
+        let reply = rig.act(Op::Status);
+        assert!(rig.calls().is_empty());
+        assert_eq!(reply.runtime, Runtime::Invalid);
+    }
+
+    #[test]
+    fn a_save_failure_never_pairs_running_with_failed() {
+        let rig = Rig::new();
+        rig.choose();
+        rig.browser();
+        assert_eq!(rig.act(Op::Open).central, Central::Running);
+        let saved = rig.root.path().join("bac/dashboard.json");
+        fs::remove_file(&saved).unwrap();
+        symlink(&rig.program, &saved).unwrap();
+        let failed = rig.choose();
+        assert_eq!(failed.notice, Some(Notice::Failed));
+        assert_eq!(failed.central, Central::Unknown);
+    }
+
+    #[test]
+    fn removing_an_unreadable_choice_clears_the_stop_record_on_display() {
+        let rig = Rig::new();
+        rig.choose();
+        rig.answer(
+            "status",
+            0,
+            json!({"protocol":1,"lifecycle":lifecycle("stopped")}),
+        );
+        assert_eq!(rig.act(Op::Status).central, Central::Stopped);
+        let saved = rig.root.path().join("bac/dashboard.json");
+        fs::write(&saved, "{").unwrap();
+        assert_eq!(rig.act(Op::Status).runtime, Runtime::Invalid);
+        fs::remove_file(saved).unwrap();
+        assert_eq!(
+            serde_json::to_value(rig.act(Op::Status)).unwrap(),
+            json!({
+                "runtime":"unset","version":null,"program":null,"central":"unknown","window":false,"notice":null
+            })
+        );
+    }
+
+    #[test]
+    fn only_a_supported_native_pick_replaces_the_private_choice() {
+        let rig = Rig::new();
+        let root = rig.root.path();
+        assert_eq!(rig.act(Op::Status).runtime, Runtime::Unset);
+        assert_eq!(rig.act(Op::Choose).runtime, Runtime::Unset);
+        assert!(rig.calls().is_empty() && !root.join("bac").exists());
+        let mut unset = serde_json::to_value(Reply::default()).unwrap();
+        rig.write("describe", 0, "garbage");
+        unset["notice"] = json!("pickInvalid");
+        assert_eq!(serde_json::to_value(rig.choose()).unwrap(), unset);
+        rig.write("describe", 2, "");
+        unset["notice"] = json!("pickOutdated");
+        assert_eq!(serde_json::to_value(rig.choose()).unwrap(), unset);
+        rig.describe(false);
+        assert_eq!(serde_json::to_value(rig.choose()).unwrap(), unset);
+        assert!(!root.join("bac").exists());
+        rig.describe(true);
+        assert_eq!(rig.choose().runtime, Runtime::Ready);
+        let saved = root.join("bac/dashboard.json");
+        let bytes = fs::read(&saved).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&bytes).unwrap(),
+            json!({"program":rig.program})
+        );
+        assert_eq!(
+            fs::metadata(&saved).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(rig.act(Op::Choose).runtime, Runtime::Ready);
+        rig.view
+            .pick
+            .replace(Some(root.join("missing/batc-managed-runtime")));
+        let invalid = rig.act(Op::Choose);
+        assert_eq!(invalid.runtime, Runtime::Ready);
+        assert_eq!(
+            serde_json::to_value(invalid).unwrap()["notice"],
+            "pickInvalid"
+        );
+        assert_eq!(fs::read(&saved).unwrap(), bytes);
+        rig.describe(false);
+        assert_eq!(rig.act(Op::Start).runtime, Runtime::Outdated);
+        assert!(!rig.calls().contains("resume"));
+        fs::remove_file(&saved).unwrap();
+        symlink(&rig.program, &saved).unwrap();
+        assert!(choice::load(root).is_err());
+        assert!(choice::save(root, rig.program.clone()).is_err());
+    }
+
+    #[test]
+    fn status_projects_the_hold_and_only_start_remembers_success() {
+        let rig = Rig::new();
+        rig.choose();
+        for (state, central) in [
+            ("stopped", Central::Stopped),
+            ("stop_pending", Central::Stopping),
+            ("running", Central::Unknown),
+        ] {
+            rig.answer(
+                "status",
+                0,
+                json!({"protocol":1,"lifecycle":lifecycle(state)}),
+            );
+            assert_eq!(rig.act(Op::Status).central, central);
+        }
+        rig.answer("resume",0,json!({"protocol":1,"runtime_version":"0.2.21","endpoint":"http://127.0.0.1:31337",
+            "token":CANARY,"actor":"test","server_id":"service","principal_id":"person","runtime_difference":"same",
+            "bundled_runtime":{"version":"0.2.21","commit":null,"source":"this_process","build_source":"package","observed_at":1},
+            "running_runtime":{"version":"0.2.21","commit":null,"source":"capabilities","build_source":"package","observed_at":1}}));
+        assert_eq!(rig.act(Op::Start).central, Central::Running);
+        assert_eq!(rig.act(Op::Status).central, Central::Running);
+        assert_eq!(rig.calls(),"describe\ndescribe\nstatus\ndescribe\nstatus\ndescribe\nstatus\ndescribe\nresume\ndescribe\nstatus\n");
+        assert!(!rig.root.path().join("central").exists());
+        rig.write("status", 0, "{");
+        assert_eq!(rig.act(Op::Status).central, Central::Unknown);
+    }
+
+    #[test]
+    fn open_focus_and_stop_share_one_window_and_preserve_busy_work() {
+        let rig = Rig::new();
+        rig.choose();
+        rig.browser();
+        let opened = rig.act(Op::Open);
+        assert!(opened.window && opened.central == Central::Running);
+        assert!(rig.act(Op::Open).window && rig.view.focused.get());
+        assert_eq!(rig.calls(), "describe\ndescribe\nbrowser\n");
+        for (code, notice) in [
+            ("SERVICE_BUSY", Notice::Busy),
+            ("SERVICE_STOP_REFUSED", Notice::Refused),
+        ] {
+            rig.error("stop", code, lifecycle("running"));
+            let refused = rig.act(Op::Stop);
+            assert!(refused.window && refused.central == Central::Running);
+            assert_eq!(refused.notice, Some(notice));
+        }
+        for (state, central) in [
+            ("stop_pending", Central::Stopping),
+            ("stopped", Central::Stopped),
+        ] {
+            rig.answer(
+                "stop",
+                0,
+                json!({"protocol":1,"stopped":state=="stopped","lifecycle":lifecycle(state)}),
+            );
+            let stopped = rig.act(Op::Stop);
+            assert!(!stopped.window && stopped.notice.is_none());
+            assert_eq!(stopped.central, central);
+            rig.view.fail.set(true);
+            assert_eq!(rig.act(Op::Open).notice, Some(Notice::Failed));
+            rig.view.fail.set(false);
+            assert!(rig.act(Op::Open).window);
+        }
+        assert_eq!(rig.calls().matches("stop\n").count(), 4);
+        assert_eq!(
+            rig.view.labels.borrow().as_slice(),
+            [
+                "bac-dashboard-1",
+                "bac-dashboard-2",
+                "bac-dashboard-3",
+                "bac-dashboard-4",
+                "bac-dashboard-5"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_window_that_cannot_be_made_safe_leaves_nothing_open() {
+        let rig = Rig::new();
+        rig.choose();
+        rig.browser();
+        rig.view.fail.set(true);
+        let failed = rig.act(Op::Open);
+        assert_eq!(failed.notice, Some(Notice::Failed));
+        assert!(!failed.window && !rig.view.visible.get() && !rig.view.focused.get());
+        assert_eq!(failed.central, Central::Unknown);
+        // The next Open asks the launcher for a new one-use sign-in file.
+        rig.view.fail.set(false);
+        rig.browser();
+        let opened = rig.act(Op::Open);
+        assert!(opened.window && opened.notice.is_none());
+        assert_eq!(opened.central, Central::Running);
+        assert_eq!(
+            rig.calls(),
+            "describe\ndescribe\nbrowser\ndescribe\nbrowser\n"
+        );
+        assert_eq!(
+            rig.view.labels.borrow().as_slice(),
+            ["bac-dashboard-1", "bac-dashboard-2"]
+        );
+    }
+
+    #[test]
+    fn explicit_start_and_recovery_are_distinct_from_open() {
+        let rig = Rig::new();
+        rig.choose();
+        rig.error("browser", "SERVICE_STOPPED", lifecycle("stopped"));
+        assert_eq!(rig.act(Op::Open).central, Central::Stopped);
+        assert!(!rig.calls().contains("resume"));
+        rig.error(
+            "resume",
+            "SERVICE_STILL_STOPPING",
+            lifecycle("stop_pending"),
+        );
+        let pending = rig.act(Op::Start);
+        assert_eq!(
+            (pending.central, pending.notice),
+            (Central::Stopping, Some(Notice::StillStopping))
+        );
+        for (code, notice) in [
+            ("JOURNAL_NEWER_DATA_STEP", Some(Notice::NewerData)),
+            ("SERVICE_LIFECYCLE_UNPROVEN", None),
+            ("MANAGED_RUNTIME_UNAVAILABLE", None),
+        ] {
+            rig.error("browser", code, Value::Null);
+            let reply = rig.act(Op::Open);
+            assert_eq!((reply.central, reply.notice), (Central::Recovery, notice));
+            rig.write("status", 1, "");
+            assert_eq!(rig.act(Op::Status).central, Central::Recovery);
+            rig.answer(
+                "status",
+                0,
+                json!({"protocol":1,"lifecycle":lifecycle("running")}),
+            );
+            let ok = rig.act(Op::Status);
+            assert_eq!((ok.central, ok.notice), (Central::Unknown, None));
+        }
+    }
+
+    #[test]
+    fn uncertain_output_is_always_a_failure() {
+        let rig = Rig::new();
+        rig.choose();
+        let valid = json!({"protocol":1,"lifecycle":lifecycle("running")}).to_string();
+        for (rc, bytes) in [
+            (0, "{".into()),
+            (1, "".into()),
+            (1, valid.clone()),
+            (0, valid.repeat(2)),
+            (0, format!("{valid}{}", " ".repeat(16384))),
+            (
+                0,
+                json!({"protocol":2,"lifecycle":lifecycle("running")}).to_string(),
+            ),
+            (
+                1,
+                json!({"protocol":1,"error":"UNKNOWN","message":CANARY}).to_string(),
+            ),
+        ] {
+            rig.write("status", rc, bytes);
+            assert_eq!(rig.act(Op::Status).notice, Some(Notice::Failed));
+        }
+        rig.answer(
+            "stop",
+            0,
+            json!({"protocol":1,"stopped":true,"lifecycle":lifecycle("stop_pending")}),
+        );
+        assert_eq!(rig.act(Op::Stop).notice, Some(Notice::Failed));
+        rig.answer("resume", 0, json!({"protocol":1,"token":CANARY}));
+        assert_eq!(rig.act(Op::Start).notice, Some(Notice::Failed));
+    }
+
+    #[test]
+    fn a_missing_timestamp_or_a_conflicting_status_is_uncertain() {
+        let rig = Rig::new();
+        rig.choose();
+        for reply in [
+            json!({"protocol":1,"lifecycle":{"state":"running"}}),
+            json!({"protocol":1,"lifecycle":lifecycle("running"),"stopped":true}),
+        ] {
+            rig.answer("status", 0, reply);
+            assert_eq!(rig.act(Op::Status).notice, Some(Notice::Failed));
+        }
+    }
+
+    #[test]
+    fn another_window_still_sees_the_local_choice_during_an_action() {
+        let rig = Rig::new();
+        rig.choose();
+        rig.browser();
+        rig.act(Op::Open);
+        let before = rig.calls();
+        let _held = rig.app.sequence.lock().unwrap();
+        let reply = rig.act(Op::Stop);
+        assert_eq!(reply.notice, Some(Notice::InProgress));
+        assert_eq!(reply.program.as_ref(), Some(&rig.program));
+        assert!(reply.window && reply.central == Central::Running);
+        assert_eq!(before, rig.calls());
+    }
+
+    #[test]
+    fn a_refusal_that_contradicts_the_stop_record_is_uncertain() {
+        let rig = Rig::new();
+        rig.choose();
+        rig.error("stop", "SERVICE_BUSY", lifecycle("stopped"));
+        assert_eq!(rig.act(Op::Stop).notice, Some(Notice::Failed));
+        rig.error("resume", "SERVICE_STILL_STOPPING", lifecycle("stopped"));
+        let reply = rig.act(Op::Start);
+        assert_eq!(reply.central, Central::Stopped);
+        assert_eq!(reply.notice, Some(Notice::StillStopping));
+    }
+
+    #[test]
+    fn accepted_stop_does_not_offer_a_window_queued_for_destruction() {
+        let rig = Rig::new();
+        rig.choose();
+        rig.browser();
+        rig.act(Op::Open);
+        rig.answer(
+            "stop",
+            0,
+            json!({"protocol":1,"stopped":true,"lifecycle":lifecycle("stopped")}),
+        );
+        rig.view.queued.set(true);
+        let reply = rig.act(Op::Stop);
+        assert!(!reply.window && reply.central == Central::Stopped);
+        assert_eq!(reply.notice, None);
+        assert_eq!(rig.calls().matches("stop\n").count(), 1);
+    }
+
+    #[test]
+    fn a_failed_window_destruction_never_repeats_a_service_stop() {
+        let rig = Rig::new();
+        rig.choose();
+        rig.browser();
+        rig.act(Op::Open);
+        rig.answer(
+            "stop",
+            0,
+            json!({"protocol":1,"stopped":true,"lifecycle":lifecycle("stopped")}),
+        );
+        rig.view.fail.set(true);
+        let reply = rig.act(Op::Stop);
+        assert_eq!(reply.notice, Some(Notice::Failed));
+        assert!(reply.window && reply.central == Central::Stopped);
+        assert_eq!(rig.calls().matches("stop\n").count(), 1);
+    }
+
+    #[test]
+    fn deadline_includes_waiting_for_the_launcher_to_exit() {
+        let rig = Rig::new();
+        fs::write(rig.root.path().join("delay"), "").unwrap();
+        let start = Instant::now();
+        assert!(CommandName::Describe
+            .run_for(&rig.program, None, Duration::from_millis(160))
+            .is_err());
+        assert!(start.elapsed() < Duration::from_secs(3));
+    }
+}

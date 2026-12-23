@@ -488,6 +488,7 @@ dependencies = [
  "bat-remote-protocol",
  "bat-runtime",
  "flate2",
+ "gtk",
  "image",
  "keyring-core",
  "libc",
@@ -511,7 +512,9 @@ dependencies = [
  "thiserror 1.0.69",
  "tokio",
  "tungstenite",
+ "webkit2gtk",
  "windows-sys 0.61.2",
+ "wry",
 ]
 
 [[package]]

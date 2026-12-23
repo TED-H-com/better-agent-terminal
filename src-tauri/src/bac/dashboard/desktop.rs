@@ -1,0 +1,199 @@
+//! Tauri bindings for the local controller. The external page has no app commands.
+//!
+//! On Linux the Dashboard window also has no native message channel: the page
+//! cannot post anything to the app. On Windows and macOS the channel still
+//! exists and the label check in [`guard`] is the only layer that refuses the
+//! page's requests.
+use super::{
+    request, reserved,
+    window::{blocked, last_window, Navigation},
+    Controller, Reply, Windows,
+};
+use std::{collections::HashMap, path::PathBuf, sync::Mutex};
+use tauri::{
+    ipc::{Invoke, InvokeBody, Request},
+    webview::NewWindowResponse,
+    AppHandle, Builder, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    Wry,
+};
+use tauri_plugin_dialog::DialogExt;
+
+pub(crate) fn configure(builder: Builder<Wry>) -> Builder<Wry> {
+    builder
+        .manage(Controller::default())
+        .on_window_event(|window, event| {
+            if matches!(event, WindowEvent::Destroyed) {
+                let app = window.app_handle();
+                if last_window(window.label(), app.webview_windows().keys()) {
+                    let _ = app.destroy_all();
+                }
+            }
+        })
+}
+
+pub(crate) fn guard(
+    handler: impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static,
+) -> impl Fn(Invoke<Wry>) -> bool + Send + Sync + 'static {
+    move |invoke| {
+        let view = invoke.message.webview_ref();
+        if blocked(view.window().label(), view.label()) {
+            invoke.resolver.reject("Dashboard commands unavailable");
+            true
+        } else {
+            handler(invoke)
+        }
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn bac_dashboard(
+    app: AppHandle,
+    input: Request<'_>,
+) -> Result<Reply, &'static str> {
+    let InvokeBody::Json(body) = input.body() else {
+        return Err("Invalid Dashboard request");
+    };
+    let op = request(body)?;
+    crate::async_rt::spawn_blocking(move || {
+        let controller = app
+            .try_state::<Controller>()
+            .ok_or("Dashboard unavailable")?;
+        let data = crate::app_data::app_data_dir(&app).map_err(|_| "Dashboard unavailable")?;
+        Ok(controller.act(&data, &app, op))
+    })
+    .await
+    .map_err(|_| "Dashboard unavailable")?
+}
+
+pub(crate) fn bat_windows(app: &AppHandle) -> HashMap<String, WebviewWindow> {
+    let mut windows = app.webview_windows();
+    windows.retain(|label, _| !reserved(label));
+    windows
+}
+
+fn dashboards(app: &AppHandle) -> impl Iterator<Item = WebviewWindow> {
+    app.webview_windows()
+        .into_values()
+        .filter(|w| reserved(w.label()))
+}
+
+impl Windows for AppHandle {
+    fn choose(&self) -> Result<Option<PathBuf>, ()> {
+        self.dialog()
+            .file()
+            .blocking_pick_file()
+            .map(|file| file.into_path().map_err(|_| ()))
+            .transpose()
+    }
+
+    fn open(&self) -> bool {
+        dashboards(self).next().is_some()
+    }
+
+    fn focus(&self) -> Result<(), ()> {
+        let window = dashboards(self).next().ok_or(())?;
+        window
+            .unminimize()
+            .and_then(|_| window.show())
+            .and_then(|_| window.set_focus())
+            .map_err(|_| ())
+    }
+
+    fn create(&self, label: &str, file: Url) -> Result<(), ()> {
+        let window = build(self, label.to_owned(), file)?;
+        let result = (|| {
+            // The last app window may have closed while the launcher was working.
+            if bat_windows(self).is_empty() {
+                return Err(());
+            }
+            #[cfg(any(target_os = "linux", windows))]
+            window.remove_menu().map_err(|_| ())?;
+            window.show().map_err(|_| ())
+        })();
+        if result.is_err() {
+            let _ = window.destroy();
+        }
+        result
+    }
+
+    fn destroy_all(&self) -> Result<(), ()> {
+        let mut result = Ok(());
+        for window in dashboards(self) {
+            result = result.and(window.destroy().map_err(|_| ()));
+        }
+        result
+    }
+}
+
+fn builder<'a>(
+    app: &'a AppHandle,
+    label: &str,
+    file: Url,
+) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
+    let navigation = Mutex::new(Navigation::File(file.clone()));
+    WebviewWindowBuilder::new(app, label, WebviewUrl::External(file))
+        .title("Dashboard")
+        .inner_size(1180., 800.)
+        .min_inner_size(800., 600.)
+        .incognito(true)
+        .visible(false)
+        .on_navigation(move |url| navigation.lock().is_ok_and(|mut nav| nav.allow(url)))
+        .on_new_window(|_, _| NewWindowResponse::Deny)
+        .on_download(|_, _| false)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn build(app: &AppHandle, label: String, file: Url) -> Result<WebviewWindow, ()> {
+    builder(app, &label, file).build().map_err(|_| ())
+}
+
+// WebKitGTK passes each page message to a handler that aborts the process when
+// the page address is a `file:` URL, as the sign-in file is. Create the window
+// and remove its channel in one task on the main thread, so the main loop cannot
+// deliver a page message in between. Other platforms keep creating it on the
+// calling thread; on Windows, creating it from the main thread can deadlock.
+#[cfg(target_os = "linux")]
+fn build(app: &AppHandle, label: String, file: Url) -> Result<WebviewWindow, ()> {
+    let (send, receive) = std::sync::mpsc::channel();
+    let handle = app.clone();
+    app.run_on_main_thread(move || {
+        let _ = send.send(build_without_channel(&handle, &label, file));
+    })
+    .map_err(|_| ())?;
+    // A task that never runs drops the sender, so this cannot wait forever.
+    receive.recv().map_err(|_| ())?
+}
+
+#[cfg(target_os = "linux")]
+fn build_without_channel(app: &AppHandle, label: &str, file: Url) -> Result<WebviewWindow, ()> {
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    };
+    let window = builder(app, label, file).build().map_err(|_| ())?;
+    let removed = Arc::new(AtomicBool::new(false));
+    let done = removed.clone();
+    // On the main thread the runtime runs this closure before returning.
+    let ran = window.with_webview(move |view| {
+        done.store(remove_channel(&view.inner()), Ordering::SeqCst);
+    });
+    if ran.is_err() || !removed.load(Ordering::SeqCst) {
+        let _ = window.destroy();
+        return Err(());
+    }
+    Ok(window)
+}
+
+/// Removes the script message handler that wry registers for page messages.
+/// Returns false when the webview has no content manager to remove it from.
+#[cfg(target_os = "linux")]
+pub(super) fn remove_channel(view: &webkit2gtk::WebView) -> bool {
+    use webkit2gtk::{UserContentManagerExt, WebViewExt};
+    // The name wry gives the handler behind `window.ipc.postMessage`.
+    const CHANNEL: &str = "ipc";
+    let Some(manager) = view.user_content_manager() else {
+        return false;
+    };
+    manager.unregister_script_message_handler(CHANNEL);
+    true
+}

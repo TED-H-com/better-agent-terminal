@@ -12,6 +12,20 @@
 
 **Merges:** put features in our own modules, crates and i18n namespace. Keep changes in upstream files small and explained. Never reformat, rename, reorder, clean up or fix unrelated upstream code, hand-edit locks, or reshape existing IPC contracts.
 
+## Dashboard window
+
+Open **Dashboard** in the sidebar, then **Choose…** and select a trusted Connector program. Prefer `batc` from the Connector package or installer. The installer keeps `~/.local/bin/batc` pointing to the current version, so the saved path survives updates. The app passes the `managed-runtime` subcommand itself. It can also run `batc-managed-runtime` directly from the data directory where Connector Desktop unpacks it. That path can change when Connector Desktop updates. On Windows both names require `.exe` and ignore ASCII case.
+
+Choosing runs the program to check its protocol and support for the embedded Dashboard. The app saves only the chosen program path in `<application data>/bac/dashboard.json`. Use **Check again** to inspect the current choice and any stop record without starting a service. No stop record alone can prove that the central is running.
+
+The controls always apply to this computer, including in a window connected to another host. Connector chooses its standard per-user data directory through `describe` and shares that installation with Connector Desktop. **Open Dashboard** can create or start it. Use **Start** to lift an explicit stop. The launcher decides whether an installation can be started or upgraded. Confirming **Stop central** asks once on behalf of all programs using the service. Active work can prevent the stop. The app never forces the service to quit.
+
+The central serves the Dashboard in a private app window. Reopening focuses it. Closing it or the last regular window leaves the central alone. The app uses the one-use sign-in file, never reads the installation's credentials, never passes a bearer to the page, a URL, a command line or a log, and denies the Dashboard access to application commands.
+
+The runtime is installed separately. After sign-in the window allows layout links with query strings at the central's own Dashboard address. It refuses navigation to another path, port or site. Links to other sites do nothing in this window and do not yet open in the system browser. Downloads are blocked. Dashboards on other computers are outside these controls. File sign-in on WebView2 and WKWebView has been reviewed in source only.
+
+On Linux the Dashboard window has no native message channel: its page cannot send anything to the app. On Windows and macOS the channel is still there, and refusing application commands from the window is the only layer that keeps the page away from them.
+
 ## Checks
 
 Run from the repository root with Node 24, the pinned pnpm, Rust and installed dependencies:

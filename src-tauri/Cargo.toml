@@ -95,6 +95,11 @@ rustls = { version = "0.23.40", default-features = false, features = ["ring", "s
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
+# // bac-hook: dashboard-webkit
+webkit2gtk = { version = "2.0.2", default-features = false, optional = true }
+# // bac-hook: dashboard-webview-test
+wry = { version = "0.55.1", default-features = false, optional = true }
+gtk = { version = "0.18.2", default-features = false, optional = true }
 
 [target.'cfg(windows)'.dependencies]
 # Direct WinRT toasts on Windows so a click can bring the BAT window back
@@ -123,6 +128,10 @@ desktop = [
     "dep:tauri-plugin-updater",
     "dep:tauri-plugin-notification",
     "dep:tauri-plugin-single-instance",
+    # // bac-hook: dashboard-webkit-feature
+    "dep:webkit2gtk",
+    "dep:wry",
+    "dep:gtk",
 ]
 headless = []
 

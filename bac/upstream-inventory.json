@@ -183,6 +183,21 @@
       ]
     },
     {
+      "path": "renderer/src/components/Sidebar.tsx",
+      "kind": "hook",
+      "feature": "local Dashboard",
+      "reason": "The sidebar footer is shared by local and remote windows. Import and mount the local Dashboard control there.",
+      "plan": "keep",
+      "planReason": "Keep the dialog, launcher call and translations under renderer/src/bac/.",
+      "added": 4,
+      "removed": 0,
+      "digest": "32e80fdca0c8206901b04bd278e6f30b80ab102827b9e4e1b6485fb17b7f21f2",
+      "hooks": [
+        "dashboard-import",
+        "dashboard-entry"
+      ]
+    },
+    {
       "path": "renderer/src/components/WorkspaceView.tsx",
       "kind": "hook",
       "feature": "Antigravity and Grok agents",
@@ -217,25 +232,28 @@
       "path": "src-tauri/Cargo.lock",
       "kind": "dependency",
       "feature": "security patches, PM producer and error log",
-      "reason": "Derived graph includes restored Rust security versions, local GLib, PM libc and bat-error-log, and has no zip because the updater plugin is built without that feature.",
+      "reason": "Derived graph includes restored Rust security versions, local GLib, PM libc and bat-error-log, and has no zip because the updater plugin is built without that feature. The application package also lists edges to the already locked webkit2gtk, wry and gtk for the Dashboard window.",
       "plan": "keep",
       "planReason": "Follow bac/SYNC.md#raise-a-rust-dependency-floor; compare parsed lock records so only intended packages differ, then require --locked resolution, floors and the exact backport source.",
-      "added": 184,
+      "added": 187,
       "removed": 121,
       "digest": null
     },
     {
       "path": "src-tauri/Cargo.toml",
       "kind": "dependency",
-      "feature": "security patches, PM producer and error log, opt-in host contracts",
-      "reason": "Root manifest wires the local error logger, Linux libc and GTK-compatible GLib patch. The marked host-contract hook declares the dependency on the local bac-host-contracts crate. The updater plugin is required without its zip feature, which takes the zip crate out of every target.",
+      "feature": "security patches, PM producer and error log, opt-in host contracts, Dashboard window",
+      "reason": "Root manifest wires the local error logger, Linux libc and GTK-compatible GLib patch. The marked host-contract hook declares the dependency on the local bac-host-contracts crate. The updater plugin is required without its zip feature, which takes the zip crate out of every target. The marked Dashboard hooks name webkit2gtk, wry and gtk as Linux-only optional dependencies of the desktop feature, at the versions Tauri already locks: webkit2gtk removes the native message channel of the Dashboard window, wry and gtk drive the real webview in the display test. Optional dependencies of the feature rather than development dependencies keep the headless test build free of GTK.",
       "plan": "keep",
       "planReason": "Retain dependency/module registration and GLib patch until GTK supports fixed glib; move PM-only libc to an own crate when runtime extraction permits. Restore the updater plugin's default features, and remove bac/tools/tests/updater-archives.test.mjs, when the plugin release upstream locks requires zip 9.0.5 or later (2.14.1 is the first), or sooner if releases start to publish archived installers.",
-      "added": 15,
+      "added": 24,
       "removed": 1,
-      "digest": "724577e4725e2c74ac82a97fa4c0bc60bb5d1ad73045cb0ec40eb2d1233be04e",
+      "digest": "346827d5ff83347f4af71ce596f6c351b121744e84268daa38224adfb3cb8d58",
       "hooks": [
-        "host-dependency"
+        "host-dependency",
+        "dashboard-webkit",
+        "dashboard-webview-test",
+        "dashboard-webkit-feature"
       ]
     },
     {
@@ -298,6 +316,21 @@
       "digest": "ec4ad1f274c9c78bf6ea54b76ff3f7f3ceafc58ba940c64e55f48148777aed08"
     },
     {
+      "path": "src-tauri/src/commands/app.rs",
+      "kind": "hook",
+      "feature": "local Dashboard",
+      "reason": "Active window selection and focus cycling enumerate all webviews. Use the application window map at both sites.",
+      "plan": "keep",
+      "planReason": "Keep filtering in the Dashboard module and retain the upstream window order and fallback rules.",
+      "added": 4,
+      "removed": 2,
+      "digest": "0e181cf1e0df913dad43d7a8754b05a389f601b240e272938bdc32dd3d1eae5c",
+      "hooks": [
+        "dashboard-active",
+        "dashboard-cycle"
+      ]
+    },
+    {
       "path": "src-tauri/src/commands/claude.rs",
       "kind": "legacy-patch",
       "feature": "PM producer and archive transport",
@@ -307,6 +340,20 @@
       "added": 36,
       "removed": 16,
       "digest": "40a68812cfdcffdc1405a2358a5e0fdf92354aeec460e2c6df355b1a22261ef3"
+    },
+    {
+      "path": "src-tauri/src/commands/notification.rs",
+      "kind": "hook",
+      "feature": "local Dashboard",
+      "reason": "Notification updates collect all local window labels here. Exclude Dashboard windows before sending the payload.",
+      "plan": "keep",
+      "planReason": "Use the same reserved prefix as the command guard.",
+      "added": 2,
+      "removed": 0,
+      "digest": "5d50653048551fcc9801b4e8240bfc3f7ff46141ada2739e5f0611d7fef87f82",
+      "hooks": [
+        "dashboard-notifications"
+      ]
     },
     {
       "path": "src-tauri/src/commands/profile.rs",
@@ -352,18 +399,22 @@
     {
       "path": "src-tauri/src/lib.rs",
       "kind": "hook",
-      "feature": "error log, archive paging, desktop update policy, Antigravity and Grok agents",
-      "reason": "Three crate-root/startup lines register transcript_file, install the logger and record startup failures. Two marked sites declare the module of the app's own command for the agents that run in their own programs and register that command. The update policy module also gates plugin registration to prevent direct webview checks and installs.",
+      "feature": "error log, archive paging, desktop update policy, Antigravity and Grok agents, local Dashboard",
+      "reason": "Three crate-root/startup lines register transcript_file, install the logger and record startup failures. Two marked sites declare the module of the app's own command for the agents that run in their own programs and register that command. The update policy module also gates plugin registration to prevent direct webview checks and installs. The Dashboard module is shared by desktop and display-free tests. The GUI builder owns window events, state and the only generated handler, so it installs the Dashboard listener, command and caller guard.",
       "plan": "keep",
       "planReason": "Keep registration here and the command and policy in src-tauri/src/bac/. Add bac-hook markers to the three older lines in a later reviewed change.",
-      "added": 17,
-      "removed": 1,
-      "digest": "6aadc07b0cb0c451c6e5783b9a68f3755bc46db25c8dd433977e3e09c5f3b9bc",
+      "added": 27,
+      "removed": 3,
+      "digest": "be569d4193fd8855d38363a80890dc1b6eb0339fe43207deef4fbbc68cca84c7",
       "hooks": [
         "agent-command",
         "agent-command-handler",
         "update-policy",
-        "update-plugin"
+        "update-plugin",
+        "dashboard-module",
+        "dashboard-lifecycle",
+        "dashboard-guard",
+        "dashboard-command"
       ]
     },
     {
@@ -501,7 +552,7 @@
     },
     {
       "path": "renderer/src/bac/",
-      "feature": "desktop update policy, Antigravity and Grok agents"
+      "feature": "desktop update policy, Antigravity and Grok agents, local Dashboard"
     },
     {
       "path": "scripts/pm-server-package.py",
@@ -534,6 +585,10 @@
     {
       "path": "src-tauri/src/bac/commands_profile.rs",
       "feature": "workspace terminal append"
+    },
+    {
+      "path": "src-tauri/src/bac/dashboard/",
+      "feature": "local Dashboard and central controls"
     },
     {
       "path": "src-tauri/src/bac/remote_server.rs",

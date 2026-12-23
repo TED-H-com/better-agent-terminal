@@ -154,6 +154,19 @@ Use a dedicated sync branch and retain review evidence outside the repository. T
 
    Record exit 0 in the merge record. A clean content comparison cannot replace ancestry verification. Retain the review directory securely, then remove temporary copies when no longer needed.
 
+## Dashboard window hooks
+
+Keep the nine marked sites together when merging. Run `node --test bac/tools/tests/dashboard.test.mjs` and review new window enumerations, generated handlers and capability patterns for exposure of `bac-dashboard-*`.
+
+| File | Markers and behaviour to keep |
+| --- | --- |
+| `src-tauri/src/lib.rs` | `dashboard-module` includes the policy for desktop and tests. `dashboard-lifecycle` registers state and the last-window listener only with a GUI. `dashboard-guard` wraps the entire generated handler, including `dashboard-command`. |
+| `src-tauri/src/commands/app.rs` | `dashboard-active` and `dashboard-cycle` exclude Dashboard windows from active window selection and focus cycling. |
+| `src-tauri/src/commands/notification.rs` | `dashboard-notifications` excludes these windows before local notification fan-out. |
+| `renderer/src/components/Sidebar.tsx` | `dashboard-import` and `dashboard-entry` mount the local control beside Profiles and Settings, including in a remote profile. |
+
+Run the headless Rust tests filtered to `bac_dashboard`, the renderer tests and the browser checks in English and Traditional Chinese. On desktop, verify the real file sign-in and last-window behaviour with an isolated installation. On Linux also run the ignored display test under a virtual display: `xvfb-run -a cargo test --locked --lib bac_dashboard::webview_tests::a_page_reaches_native_code_only_while_its_channel_exists -- --ignored --exact` in `src-tauri`. It fails if wry renames or adds a page message handler. Keep this command out of remote dispatch and the Dashboard window out of the application window registry.
+
 ## Raise a Rust dependency floor
 
 Choose the advisory's fixed version and the lowest companion versions its packaged manifests require, retaining the current minor lines unless a requirement forces a reviewed exception. Record the starting manifests and lock outside the repository, along with the intended package changes. Update `security-floor.json` with the advisory and enforced minimum after resolving the lock.

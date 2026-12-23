@@ -102,11 +102,28 @@ async function askRemoteHost(op, params) {
   if (op !== 'list') return answer
   return answer.map(({ id, name, presets, available, signIn }) => ({ id, name, presets, available, signIn, remote: true }))
 }
+const dashboard = { runtime: 'unset', version: null, program: null, central: 'unknown', window: false, notice: null }
+let handoffs = 0
+let pickNotice = null
+function localDashboard(op) {
+  if (op === 'choose' && pickNotice) return { ...dashboard, notice: pickNotice }
+  if (op === 'choose') Object.assign(dashboard, {
+    runtime: 'ready', program: join(scratch, 'batc'), version: '0.2.21',
+  })
+  if (op === 'open' && !dashboard.window) {
+    handoffs++
+    dashboard.central = 'running'
+    dashboard.window = true
+  }
+  return { ...dashboard, notice: op === 'stop' ? 'refused' : null }
+}
+
 const calls = []
 const session = (args, more = {}) => ({ sessionId: args.sessionId, ...more })
 async function app(cmd, args) {
   calls.push({ cmd, args })
   switch (cmd) {
+    case 'bac_dashboard': return localDashboard(args.op)
     case 'workspace_load': return saved.workspace
     case 'workspace_save': saved.workspace = args.data; return true
     case 'settings_load': return JSON.stringify({ language })
@@ -448,6 +465,84 @@ await step('a terminal of an agent that is not installed says so', async () => {
   expect(!(await rig.state('t-grok'))?.agent, 'no session runs')
   expect(!(await input.isVisible()), 'there is no message box to type into')
   await shot('not-installed')
+})
+
+const local = texts.dashboard
+const controls = page.getByRole('dialog', { name: local.title, exact: true })
+const control = name => controls.getByRole('button', { name, exact: true })
+const shows = text => controls.getByText(text, { exact: true }).isVisible()
+function actions(...ops) {
+  const sent = of('bac_dashboard').map(call => call.args)
+  expect(same(sent, ops.map(op => ({ op }))), 'only the requested Dashboard operations')
+}
+
+await step('the sidebar offers a local central and asks for a runtime', async () => {
+  actions()
+  const button = page.locator('.sidebar-footer-buttons').getByRole('button', { name: local.title, exact: true })
+  expect(await button.isVisible(), 'the Dashboard button is visible')
+  await button.click()
+  await until(() => shows(local.unset), 'no runtime selected')
+  expect(await shows(local.local), 'the central is on this computer')
+  expect(await control(local.open).isDisabled(), 'opening needs a runtime')
+  await shot('dashboard-unset')
+  actions('status')
+  await control(local.choose).click()
+  await until(() => shows(dashboard.program), 'the saved program is visible')
+  expect((await controls.innerText()).includes('0.2.21'), 'the version is visible')
+  actions('status', 'choose')
+})
+
+await step('opening twice asks the desktop twice and the launcher once', async () => {
+  await control(local.open).click()
+  await until(() => shows(local.running), 'the central is running')
+  actions('status', 'choose', 'open')
+  await control(local.focus).click()
+  await drawn()
+  actions('status', 'choose', 'open', 'open')
+  expect(handoffs === 1 && await control(local.focus).isVisible(), 'the same Dashboard window stays open')
+  await shot('dashboard')
+})
+
+await step('cancelling leaves the central alone and one confirmed stop can be refused', async () => {
+  await control(local.stop).click()
+  expect(await shows(local.warning), 'the shared central warning is visible')
+  await control(local.cancel).click()
+  await drawn()
+  actions('status', 'choose', 'open', 'open')
+  await control(local.stop).click()
+  actions('status', 'choose', 'open', 'open')
+  await control(local.confirm).click()
+  await until(() => shows(local.refused), 'the refusal is shown')
+  actions('status', 'choose', 'open', 'open', 'stop')
+  expect(await control(local.focus).isVisible(), 'the window remains available')
+  await shot('dashboard-refused')
+})
+
+await step('refused runtime picks leave the running central and its controls available', async () => {
+  for (const notice of ['pickInvalid', 'pickOutdated']) {
+    pickNotice = notice
+    await control(local.choose).click()
+    await until(() => shows(local[notice]), 'the reason for the refused pick is shown', 3000)
+    expect(await controls.getByRole('alert').count() === 1, 'one notice is shown')
+    expect(await shows(dashboard.program) && await shows(local.running), 'the saved program is still running')
+    for (const name of [local.start, local.stop, local.focus]) {
+      expect(await control(name).isEnabled(), 'the existing action stays enabled')
+    }
+    await shot('dashboard-' + notice)
+  }
+  pickNotice = null
+  actions('status', 'choose', 'open', 'open', 'stop', 'choose', 'choose')
+})
+
+await step('the Dashboard directs the user to batc when the saved program is unavailable', async () => {
+  Object.assign(dashboard, { runtime: 'invalid', version: null, central: 'unknown', window: false })
+  await control(local.check).click()
+  await until(() => shows(local.invalid), 'the saved program cannot be verified')
+  for (const text of [local.unset, local.pickInvalid, local.invalid]) {
+    expect(/\bbatc\b(?!-)/.test(text), 'the program to choose is batc')
+  }
+  await shot('dashboard-invalid')
+  await control(local.close).click()
 })
 
 // Reopen General for each reply so the mounted section has to ask the desktop again.

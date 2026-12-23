@@ -1,0 +1,246 @@
+//! Local controls. Neither the Dashboard nor a remote host chooses a program or directory.
+mod choice;
+#[cfg(feature = "desktop")]
+pub(crate) mod desktop;
+mod launcher;
+#[cfg(test)]
+mod tests;
+#[cfg(all(test, target_os = "linux", feature = "desktop"))]
+mod webview_tests;
+mod window;
+
+use launcher::{CommandName, Outcome};
+use reqwest::Url;
+use serde::Serialize;
+use std::{
+    path::{Path, PathBuf},
+    sync::Mutex,
+};
+pub(crate) use window::reserved;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Op {
+    Status,
+    Choose,
+    Start,
+    Open,
+    Stop,
+}
+
+fn request(body: &serde_json::Value) -> Result<Op, &'static str> {
+    let op = body
+        .as_object()
+        .filter(|fields| fields.len() == 1)
+        .and_then(|fields| fields.get("op"))
+        .and_then(serde_json::Value::as_str);
+    match op {
+        Some("status") => Ok(Op::Status),
+        Some("choose") => Ok(Op::Choose),
+        Some("start") => Ok(Op::Start),
+        Some("open") => Ok(Op::Open),
+        Some("stop") => Ok(Op::Stop),
+        _ => Err("Invalid Dashboard request"),
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Runtime {
+    #[default]
+    Unset,
+    Invalid,
+    Outdated,
+    Ready,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Central {
+    #[default]
+    Unknown,
+    Running,
+    Stopped,
+    Stopping,
+    Recovery,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+enum Notice {
+    PickInvalid,
+    PickOutdated,
+    Busy,
+    Refused,
+    StillStopping,
+    NewerData,
+    Failed,
+    InProgress,
+}
+
+#[derive(Debug, Default, Clone, Serialize)]
+pub(crate) struct Reply {
+    runtime: Runtime,
+    version: Option<String>,
+    program: Option<PathBuf>,
+    central: Central,
+    window: bool,
+    notice: Option<Notice>,
+}
+
+trait Windows {
+    fn choose(&self) -> Result<Option<PathBuf>, ()>;
+    fn open(&self) -> bool;
+    fn focus(&self) -> Result<(), ()>;
+    fn create(&self, label: &str, file: Url) -> Result<(), ()>;
+    fn destroy_all(&self) -> Result<(), ()>;
+}
+
+#[derive(Default)]
+struct Controller {
+    // Hold the sequence lock throughout the action. Other windows can still
+    // read the last completed projection while a native picker is open.
+    sequence: Mutex<u64>,
+    last: Mutex<Reply>,
+}
+
+impl Controller {
+    fn act(&self, data: &Path, windows: &impl Windows, op: Op) -> Reply {
+        let action = self.sequence.try_lock();
+        let mut reply = self.last.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let mut sequence = match action {
+            Ok(sequence) => sequence,
+            Err(e) => {
+                reply.notice = Some(match e {
+                    std::sync::TryLockError::WouldBlock => Notice::InProgress,
+                    std::sync::TryLockError::Poisoned(_) => Notice::Failed,
+                });
+                reply.window = windows.open();
+                return reply;
+            }
+        };
+        let mut run = |action| Self::perform(&mut sequence, data, windows, action, &mut reply);
+        let result = match op {
+            Op::Choose => match Self::pick(data, windows) {
+                Ok(Some(picked)) => {
+                    reply = picked;
+                    Ok(windows.open())
+                }
+                Ok(None) => Ok(windows.open()),
+                Err(Notice::Failed) => Err(()),
+                Err(notice) => {
+                    reply.notice = Some(notice);
+                    return reply;
+                }
+            },
+            Op::Status => run(CommandName::Status),
+            Op::Start => run(CommandName::Resume),
+            Op::Open => run(CommandName::Browser),
+            Op::Stop => run(CommandName::Stop),
+        };
+        reply.window = match result {
+            Ok(open) => open,
+            Err(()) => {
+                reply.notice = Some(Notice::Failed);
+                if reply.central == Central::Running {
+                    reply.central = Central::Unknown;
+                }
+                windows.open()
+            }
+        };
+        // Keep only display state. Re-read the choice and describe the program
+        // before issuing any launcher command.
+        *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Reply {
+            notice: None,
+            ..reply.clone()
+        };
+        reply
+    }
+
+    // A candidate has no effect on the displayed program until it has been saved.
+    fn pick(data: &Path, windows: &impl Windows) -> Result<Option<Reply>, Notice> {
+        let Some(program) = windows.choose().map_err(|_| Notice::PickInvalid)? else {
+            return Ok(None);
+        };
+        let version = match CommandName::Describe.run(&program, None) {
+            Ok(Outcome::Ready { version, .. }) => version,
+            Ok(Outcome::Outdated(_)) => return Err(Notice::PickOutdated),
+            _ => return Err(Notice::PickInvalid),
+        };
+        choice::save(data, program.clone()).map_err(|_| Notice::Failed)?;
+        Ok(Some(Reply {
+            runtime: Runtime::Ready,
+            version: Some(version),
+            program: Some(program),
+            ..Reply::default()
+        }))
+    }
+
+    fn perform(
+        sequence: &mut u64,
+        data: &Path,
+        windows: &impl Windows,
+        action: CommandName,
+        reply: &mut Reply,
+    ) -> Result<bool, ()> {
+        if action == CommandName::Browser && windows.open() {
+            windows.focus()?;
+            return Ok(true);
+        }
+        reply.runtime = Runtime::Invalid;
+        reply.version = None;
+        let previous = reply.program.take();
+        reply.program = choice::load(data).map_err(|_| ())?;
+        let Some(program) = reply.program.as_deref() else {
+            reply.runtime = Runtime::Unset;
+            reply.central = Central::Unknown;
+            return Ok(windows.open());
+        };
+        if reply.program != previous {
+            reply.central = Central::Unknown;
+        }
+        let dir = match CommandName::Describe.run(program, None)? {
+            Outcome::Ready { version, dir } => {
+                reply.version = Some(version);
+                dir
+            }
+            Outcome::Outdated(version) => {
+                reply.runtime = Runtime::Outdated;
+                reply.version = version;
+                reply.central = Central::Unknown;
+                return Ok(windows.open());
+            }
+            _ => return Err(()),
+        };
+        reply.runtime = Runtime::Ready;
+        match action.run(program, Some(&dir))? {
+            Outcome::State(observed) => {
+                // Absence of a stop record alone says nothing about liveness.
+                reply.central = match observed {
+                    Central::Unknown if reply.central == Central::Running => Central::Running,
+                    other => other,
+                };
+                if action == CommandName::Stop {
+                    // Destruction is queued. The framework can still list the
+                    // window until its event loop processes the request.
+                    windows.destroy_all()?;
+                    return Ok(false);
+                }
+            }
+            Outcome::Started => reply.central = Central::Running,
+            Outcome::File(path) => {
+                let url = window::entry(&dir, &path).ok_or(())?;
+                *sequence = sequence.checked_add(1).ok_or(())?;
+                windows.create(&window::label(*sequence), url)?;
+                reply.central = Central::Running;
+            }
+            Outcome::Refused(central, notice) => {
+                if let Some(state) = central {
+                    reply.central = state;
+                }
+                reply.notice = notice;
+            }
+            _ => return Err(()),
+        }
+        Ok(windows.open())
+    }
+}
