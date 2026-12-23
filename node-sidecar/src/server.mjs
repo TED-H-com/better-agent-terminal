@@ -204,5 +204,7 @@ const isMain = (() => {
 })()
 
 await loadHandlers()
+// bac-hook: agent-runtime
+await import('./bac/install.mjs').then((agents) => agents.installAgentRuntime())
 
 if (isMain) main()

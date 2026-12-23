@@ -35,6 +35,8 @@ jobs:
           pnpm --dir node-sidecar install --frozen-lockfile
       - name: Test BAC tools
         run: node --test bac/tools/tests/*.test.mjs
+      - name: Test the agent runtime against a scripted agent
+        run: node --test bac/tests/sidecar/*.test.mjs
       - name: Check security floor and local backport provenance
         run: node bac/tools/check-security-floor.mjs
       - name: Require the offline verification baseline to be the recorded upstream base

@@ -100,6 +100,7 @@ Use a dedicated sync branch and retain review evidence outside the repository. T
    XDG_CONFIG_HOME="$test_home/.config" XDG_DATA_HOME="$test_home/.local/share" bash <<'SH'
    set -e
    node --test bac/tools/tests/*.test.mjs
+   node --test bac/tests/sidecar/*.test.mjs
    node bac/tools/run-upstream-tests.mjs
    pnpm exec tsx tests/projects-sidebar.test.ts
    pnpm run test:fast-mode

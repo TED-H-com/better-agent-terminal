@@ -80,6 +80,20 @@
       "digest": "80aec9f0ff8415006b79a60f8e02fc2fa082e76bc4c182ad3011f0f375cf095e"
     },
     {
+      "path": "node-sidecar/src/server.mjs",
+      "kind": "hook",
+      "feature": "Antigravity and Grok agents",
+      "reason": "One marked line after the handlers are loaded installs the runtime of the agents that run in their own programs.",
+      "plan": "keep",
+      "planReason": "Retain the single installation line; the runtime stays in its own module directory and wraps the registered session handlers.",
+      "added": 2,
+      "removed": 0,
+      "digest": "0157be423bf110638c4f9de07b6d925454a08e87f4efd9a3ddbb0299ac3a43d8",
+      "hooks": [
+        "agent-runtime"
+      ]
+    },
+    {
       "path": "node-sidecar/tests/claude-send-ack.test.mjs",
       "kind": "test",
       "feature": "PM producer",
@@ -360,6 +374,10 @@
     {
       "path": "docs/usage/",
       "feature": "documentation"
+    },
+    {
+      "path": "node-sidecar/src/bac/",
+      "feature": "Antigravity and Grok agents"
     },
     {
       "path": "node-sidecar/src/lib/archive-page.mjs",

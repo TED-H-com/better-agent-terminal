@@ -21,9 +21,12 @@ node bac/tools/check-upstream-inventory.mjs
 node bac/tools/check-security-floor.mjs
 python3 scripts/verify-vendored-glib.py
 node --test bac/tools/tests/*.test.mjs
+node --test bac/tests/sidecar/*.test.mjs
 ```
 
 The inventory rejects unlisted differences, stale entries, changed diff digests, hook-marker inconsistencies and own-path collisions. It checks staged and unstaged content. `--update` refreshes counts and digests only for existing entries; review every resulting change.
+
+The tests in `bac/tests/sidecar/` run the sidecar's runtime for the agents that work through their own programs against a scripted agent. They start no installed agent and need no account.
 
 The four basic rejection cases are an edit to an uninventoried upstream file, an inventoried file restored to upstream, an unacknowledged edit to an inventoried file, and a resolved dependency below its enforced floor. Tests cover each case; none can be accepted by silently adding an inventory reason.
 
