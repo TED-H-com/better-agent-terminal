@@ -2,6 +2,7 @@
 // per line. The agent may also call us (permission prompts), so both directions carry requests.
 
 import { spawn as spawnChild } from 'node:child_process'
+import { win32 } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 
 import { warn } from '../lib/logger.mjs'
@@ -11,6 +12,39 @@ const STDERR_TAIL_CHARS = 4000
 const TERMINATE_GRACE_MS = 2000
 // After the process ends, how long its last output may still take to arrive on the pipes.
 const DRAIN_MS = 500
+
+// The characters cmd.exe acts on; a caret before one makes it plain.
+const CMD_SPECIAL = /([()\][%!^"`<>&|;, *?])/g
+const caret = (text) => text.replace(CMD_SPECIAL, '^$1')
+
+// An argument as a Windows program reads it back from its command line.
+function quoteArgument(arg) {
+  let quoted = '"'
+  let backslashes = 0
+  for (const char of String(arg)) {
+    if (char === '\\') {
+      backslashes += 1
+      continue
+    }
+    quoted += '\\'.repeat(char === '"' ? backslashes * 2 + 1 : backslashes) + char
+    backslashes = 0
+  }
+  return quoted + '\\'.repeat(backslashes * 2) + '"'
+}
+
+// How a program is started: { command, args, windowsVerbatimArguments } for spawn(). Windows
+// starts a .cmd or .bat file only through cmd.exe, and cmd.exe takes one command line, not a list
+// of arguments; it is built here rather than with the shell option, which joins the words as they
+// are, so that a path with spaces or an argument with quotes or & arrives unchanged. cmd.exe reads
+// an argument twice, on this line and where the batch file hands it on (%*): each one is quoted as
+// programs read their command line, then every character cmd.exe acts on gets a caret, twice. The
+// way of escaping is that of cross-spawn (MIT).
+export function launchCommand(command, args = [], { platform = process.platform, env = process.env } = {}) {
+  if (platform !== 'win32' || !/\.(?:cmd|bat)$/i.test(command)) return { command, args: [...args], windowsVerbatimArguments: false }
+  const line = [caret(win32.normalize(command)), ...args.map((arg) => caret(caret(quoteArgument(arg))))].join(' ')
+  const shell = Object.entries(env).find(([name]) => name.toLowerCase() === 'comspec')?.[1] || 'cmd.exe'
+  return { command: shell, args: ['/d', '/s', '/c', `"${line}"`], windowsVerbatimArguments: true }
+}
 
 export class AcpError extends Error {
   constructor(message, code = null, data = undefined) {
@@ -40,12 +74,13 @@ export class AcpConnection {
     // causes and reports the others with an 'error' event, and both end here in finish().
     this.child = null
     try {
-      this.child = spawnChild(command, args, {
+      const launch = launchCommand(command, args)
+      this.child = spawnChild(launch.command, launch.args, {
         cwd,
         env: { ...process.env, NO_COLOR: '1', ...env },
         stdio: ['pipe', 'pipe', 'pipe'],
         windowsHide: true,
-        shell: process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(command),
+        windowsVerbatimArguments: launch.windowsVerbatimArguments,
       })
     } catch (error) {
       queueMicrotask(() => this.finish({ code: null, signal: null, error }))

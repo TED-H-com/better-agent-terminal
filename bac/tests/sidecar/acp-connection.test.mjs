@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-import { AcpConnection, AcpError } from '../../../node-sidecar/src/bac/acp-connection.mjs'
+import { AcpConnection, AcpError, launchCommand } from '../../../node-sidecar/src/bac/acp-connection.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const connectionModule = join(here, '..', '..', '..', 'node-sidecar', 'src', 'bac', 'acp-connection.mjs')
@@ -300,6 +300,34 @@ test('closing ends an agent that is running, and one that does not go by itself'
     assert.ok(Date.now() - before >= 1900, 'the process is given its time to end by itself')
     assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' })
   }
+})
+
+test('on Windows a .cmd or .bat program is started through cmd.exe, and each word reaches it as it is', () => {
+  const env = { ComSpec: 'C:\\Windows\\system32\\cmd.exe' }
+  const windows = (command, args) => launchCommand(command, args, { platform: 'win32', env })
+  // cmd.exe reads its command line twice: once for the line given to it here and once more where
+  // the batch file hands its arguments on (%*). Each argument is quoted as programs read their
+  // command line, and a caret makes plain every character cmd.exe would act on, once for the
+  // program's path and twice for the arguments; no quote is left for cmd.exe to pair up.
+  assert.deepEqual(windows('C:\\Program Files (x86)\\nodejs\\agy.cmd', ['acp', 'two words', 'say "hi" & go', 'C:\\a folder\\', '100%']), {
+    command: 'C:\\Windows\\system32\\cmd.exe',
+    args: ['/d', '/s', '/c', '"' + [
+      'C:\\Program^ Files^ ^(x86^)\\nodejs\\agy.cmd',
+      '^^^"acp^^^"',
+      '^^^"two^^^ words^^^"',
+      '^^^"say^^^ \\^^^"hi\\^^^"^^^ ^^^&^^^ go^^^"',
+      '^^^"C:\\a^^^ folder\\\\^^^"',
+      '^^^"100^^^%^^^"',
+    ].join(' ') + '"'],
+    windowsVerbatimArguments: true,
+  })
+  // A path written with forward slashes is turned into one cmd.exe can read; without ComSpec it is cmd.exe.
+  assert.deepEqual(launchCommand('C:/tools/agy.BAT', [], { platform: 'win32', env: {} }),
+    { command: 'cmd.exe', args: ['/d', '/s', '/c', '"C:\\tools\\agy.BAT"'], windowsVerbatimArguments: true })
+  // Other programs, and every program elsewhere, are started directly with their arguments.
+  assert.deepEqual(windows('C:\\tools\\agy.exe', ['two words']), { command: 'C:\\tools\\agy.exe', args: ['two words'], windowsVerbatimArguments: false })
+  assert.deepEqual(launchCommand('/opt/agy.cmd', ['two words'], { platform: 'linux', env }),
+    { command: '/opt/agy.cmd', args: ['two words'], windowsVerbatimArguments: false })
 })
 
 test('a program that is not there ends the connection with the cause', async () => {

@@ -3,7 +3,7 @@
 
 import { accessSync, constants as fsConstants, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, isAbsolute, join } from 'node:path'
+import { delimiter, extname, isAbsolute, join } from 'node:path'
 
 import { resolveDataDir } from '../lib/data-paths.mjs'
 import { warn } from '../lib/logger.mjs'
@@ -104,25 +104,33 @@ function readSettings() {
   return result
 }
 
-function isRunnable(path) {
+function isRunnable(path, platform) {
   try {
     if (!statSync(path).isFile()) return false
-    if (process.platform !== 'win32') accessSync(path, fsConstants.X_OK)
+    if (platform !== 'win32') accessSync(path, fsConstants.X_OK)
     return true
   } catch {
     return false
   }
 }
 
+// The files Windows starts for a name: the name itself when it ends in one of the extensions in
+// PATHEXT, otherwise the name with each of them in turn. A file without such an extension is not
+// a program there; npm, for one, puts a shell script of the same name next to the .cmd it installs.
+function windowsCandidates(base, env) {
+  const extensions = (env.PATHEXT || '.COM;.EXE;.BAT;.CMD').split(';').map((item) => item.trim()).filter(Boolean)
+  const own = extname(base).toLowerCase()
+  if (own && extensions.some((extension) => extension.toLowerCase() === own)) return [base]
+  return extensions.map((extension) => base + extension)
+}
+
 // The file a command stands for: itself when it is a path, otherwise the first match on PATH and
 // then in the given directories under the home directory. null when there is none.
-export function findProgram(command, homeDirs = [], env = process.env) {
-  const extensions = process.platform === 'win32'
-    ? ['', ...(env.PATHEXT ?? '.COM;.EXE;.BAT;.CMD').split(';').filter(Boolean)]
-    : ['']
-  const candidates = (base) => extensions.map((extension) => base + extension)
+export function findProgram(command, homeDirs = [], env = process.env, platform = process.platform) {
+  const candidates = platform === 'win32' ? (base) => windowsCandidates(base, env) : (base) => [base]
+  const runnable = (path) => isRunnable(path, platform)
   if (isAbsolute(command) || /[\\/]/.test(command)) {
-    return candidates(command).find(isRunnable) ?? null
+    return candidates(command).find(runnable) ?? null
   }
   const home = homedir()
   const dirs = [
@@ -130,7 +138,7 @@ export function findProgram(command, homeDirs = [], env = process.env) {
     ...homeDirs.map((dir) => join(home, dir)),
   ]
   for (const dir of dirs) {
-    const found = candidates(join(dir, command)).find(isRunnable)
+    const found = candidates(join(dir, command)).find(runnable)
     if (found) return found
   }
   return null

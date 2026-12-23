@@ -4,7 +4,7 @@
 import * as assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 
@@ -215,6 +215,29 @@ test('how an agent is started can be set, is kept in the data directory and can 
     assert.equal((await call('bac:agents.list')).find((item) => item.id === 'agy').custom, false)
   } finally {
     withoutAgent('agy')
+  }
+})
+
+test('on Windows a program is a file with an extension of PATHEXT, not the file of the same name without one', () => {
+  const dir = join(root, 'programs-of-windows')
+  mkdirSync(dir, { recursive: true })
+  // What npm installs for a program: a shell script for Git Bash, the .cmd and a PowerShell script.
+  for (const name of ['agy', 'agy.cmd', 'agy.ps1', 'gemini', 'gemini.cmd', 'gemini.exe']) writeFileSync(join(dir, name), '', { mode: 0o644 })
+  const env = { PATH: dir, PATHEXT: '.com;.exe;.bat;.cmd' }
+  const find = (command, platform = 'win32') => agents.findProgram(command, [], env, platform)
+  assert.equal(find('agy'), join(dir, 'agy.cmd'))
+  assert.equal(find(join(dir, 'agy')), join(dir, 'agy.cmd'))
+  assert.equal(find('gemini'), join(dir, 'gemini.exe')) // the extensions are tried in their order
+  // A name that already ends in one of them is taken as it is.
+  assert.equal(find('agy.cmd'), join(dir, 'agy.cmd'))
+  assert.equal(find(join(dir, 'gemini.cmd')), join(dir, 'gemini.cmd'))
+  assert.equal(find('agy.ps1'), null)
+
+  // Elsewhere nothing is added to the name, and the file must be one that may be run.
+  if (process.platform !== 'win32') {
+    assert.equal(find('agy', 'linux'), null)
+    chmodSync(join(dir, 'agy'), 0o755)
+    assert.equal(find('agy', 'linux'), join(dir, 'agy'))
   }
 })
 
