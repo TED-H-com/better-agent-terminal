@@ -83,9 +83,11 @@ pnpm exec tsx --test bac/tests/renderer/*.test.ts
 
 The inventory rejects unlisted differences, stale entries, changed diff digests, hook-marker inconsistencies and own-path collisions. It checks staged and unstaged content. `--update` refreshes counts and digests only for existing entries; review every resulting change.
 
-The tests in `bac/tests/sidecar/` run the sidecar's runtime for the agents that work through their own programs against a scripted agent. They start no installed agent and need no account.
+The tests in `bac/tests/sidecar/` run the sidecar's runtime for the agents that work through their own programs against a scripted agent, and Claude's sending against a stand-in for Claude's SDK. They start no installed agent and need no account.
 
 For Antigravity and Grok, `features.agentTurnIds` in `bac:hello` tells clients that each prompt handed to the program has a unique `payload.turnId` (`batp-` followed by 32 lowercase hexadecimal characters) only in its `claude:turn-end` event. This includes interruptions, aborts and errors after handoff. A terminal without a sent prompt has no identifier. Reading the retained event again returns the same identifier.
+
+For Claude sessions, `features.claudeTurnIds` in `bac:hello` tells clients that `bac:claude-turn` with `{sessionId, clientMessageId}` names the turn a prompt became once the sidecar handed it to Claude's SDK: `unknown`, `open` with its `turnId` (the same shape), or `ended` with the `reason` and `sdkSessionId` of that turn's first `claude:turn-end`. Claude's own events, replies, metadata and history stay as upstream sends them. The answers come from the sidecar's memory: a record stays 15 minutes after its turn ended (the host's replay keeps the terminal for 10), 24 hours while open, at most 256 per session and 8,192 in all. The contract describes the rules.
 
 The tests in `bac/tests/renderer/` run the page's side of those agents against a stand-in for the app: what the page knows of the agents a host offers, how a terminal gets its session, the timeline, the settings form and the texts in the app's four languages. They start no app and no agent.
 

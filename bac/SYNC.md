@@ -178,6 +178,17 @@ Sharing with the Connector on this computer (see the README) keeps the two files
 
 Both hooks do nothing while no descriptor exists, log a failure through `commands::app::log_tauri` and never fail the start or the rotation. If upstream moves the start or the rotation, keep each hook after the point where the new facts are stored. If upstream changes `RemoteConnectionInfo`, its `AA:BB:…` fingerprint, `bound_host_for_interface` or the token format, review the module's conversions against the contract table in the README. Then run the Rust tests filtered to `bac_local_host`, `remote_server` and `bac_dashboard`. The `remote_server::profile_context_integration_tests::local_host_sharing` tests start a real server and connect with only the two files.
 
+## Claude turn hooks
+
+`bac:claude-turn` (see the README) names Claude turns through three marked sites. `node-sidecar/src/bac/claude-turns.mjs` holds the records and the answer.
+
+| File | Markers and behaviour to keep |
+| --- | --- |
+| `node-sidecar/src/handlers/claude-send.mjs` | `claude-turn-import` imports the module. `claude-turn-handoff` runs right after `live.push` has taken the prompt, where the send produces `accepted: true`, and only while the live query is open. |
+| `node-sidecar/src/lib/protocol.mjs` | `event-observers` tells every observer about each event in `sendEvent`, before it is written. The event is written unchanged. |
+
+If upstream moves the handoff, keep the hook at the one point where a prompt reaches the SDK; if upstream adds another emit function, every `claude:turn-end` must still pass the observers. Then run `node --test bac/tests/sidecar/claude-turns.test.mjs` and the Rust tests filtered to `claude_turn`.
+
 ## Raise a Rust dependency floor
 
 Choose the advisory's fixed version and the lowest companion versions its packaged manifests require, retaining the current minor lines unless a requirement forces a reviewed exception. Record the starting manifests and lock outside the repository, along with the intended package changes. Update `security-floor.json` with the advisory and enforced minimum after resolving the lock.

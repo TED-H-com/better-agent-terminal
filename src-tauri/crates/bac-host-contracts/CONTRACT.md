@@ -3,7 +3,8 @@
 Authentication adds only `capabilities.bac = {"protocol":"bac/1","minor":0}`
 to version 2 results. Authentication does no identity I/O. Version 1 is unchanged.
 `serverVersion` remains the upstream version. `workspaceRead`, `sessionLocate`,
-`workspaceAddTerminal`, `agents` and `agentTurnIds` are true. `gitObserve` is false.
+`workspaceAddTerminal`, `agents`, `agentTurnIds` and `claudeTurnIds` are true.
+`gitObserve` is false.
 
 `bac:hello` takes `{protocol:"bac/1", minor:0, expectedHostId?:string}` in the
 existing invoke envelope. Validation order is shape, size, presence of `contextId`,
@@ -538,3 +539,68 @@ omit it. The host stores nothing for it and writes no identifier to disk.
 (`AGENT_TURN_IDS_ENABLED`). It enables no channel. It states the property above
 for every program agent the host offers. A host from before this change has no
 such key, which a client reads as "does not name those turns".
+
+## Claude turn identifiers
+
+A Claude session's events stay exactly as upstream sends them. No `claude:*`
+event, reply, session metadata or history row gains a field, and the host sends
+no `bac:` event for this. A client that sent a prompt with a client message
+identifier (`clientMessageId` of `claude:send-message`) asks the host instead
+which turn that prompt became.
+
+| Channel | Params (exactly these keys) | Value |
+|---|---|---|
+| `bac:claude-turn` | `{ sessionId, clientMessageId }` | `ClaudeTurn` |
+
+- `sessionId` and `clientMessageId`: `Id` grammar (`valid_id`).
+
+Invalid parameters return `INVALID_REQUEST` with a static `details.field`
+(`params`, `params.sessionId` or `params.clientMessageId`) before the sidecar is
+asked. `ClaudeTurn` is exactly one of these, with no other field:
+
+```json
+{"state":"unknown"}
+{"state":"open","turnId":"batp-0123456789abcdef0123456789abcdef"}
+{"state":"ended","turnId":"batp-0123456789abcdef0123456789abcdef","reason":"completed","sdkSessionId":"0b7e4c1a-9d2f-4e6b-8a3c-5f1d2e9c7b40"}
+```
+
+- The turn identifier has the shape of a program turn identifier (`batp-` and 32
+  lowercase hexadecimal characters from 16 random bytes). The sidecar draws it
+  when it hands the prompt to Claude's SDK, which is when the send replies
+  `accepted: true`, queued or not.
+- `unknown`: no prompt with that client message identifier was handed to Claude
+  in that session since the sidecar started. That covers a repeated send of the
+  same identifier (the first handoff keeps it), a queued prompt that was
+  cancelled before its handoff, a send that failed before the handoff, a host
+  without Claude's SDK, everything before a restart of the sidecar, and a send
+  without a client message identifier. A record that expired or was dropped by
+  a cap is `unknown` as well.
+- `open`: handed over, and no terminal has ended it. A turn that ends without a
+  terminal (the session was stopped or reset) stays `open` until its record
+  expires.
+- `ended`: `reason` and `sdkSessionId` are those of the first `claude:turn-end`
+  of the session after the handoff (`reason` is `""` when the terminal has none;
+  `sdkSessionId` is `null` unless it is a string). Claude answers the prompts of
+  a session in the order they were handed over, so each terminal ends the
+  oldest open turn of that session. A terminal while none is open (the second
+  terminal of a hard abort, an extra result) changes nothing. Once a stop, reset
+  or resume replaced a session's run, its terminals end only turns handed over
+  in the new run.
+
+The records live in the sidecar's memory only; nothing is written to disk. An
+ended record is kept for 15 minutes after its terminal, longer than the host's
+replay keeps that terminal (10 minutes, `RETENTION_MS` in
+`bat-remote-protocol/src/session_replay.rs`), so a client that reads the
+terminal again can still ask for it. An open record is kept for 24 hours after
+its handoff. A session keeps at most 256 records, as many client message
+identifiers as the sidecar recognizes as repeats; the sidecar keeps at most
+8,192, more than the terminals of handed-over turns the replay can hold (its
+20,000 events include at least three per such turn). Over a cap, the record
+that ended first goes first, then the open record that was handed over first.
+
+`AGENT_REQUEST_FAILED` answers a failure of the sidecar and `INTERNAL_ERROR` an
+answer of another shape, as for the agent channels; the host waits up to 45
+seconds. `bac:hello` advertises `features.claudeTurnIds`, `true` on this host
+(`CLAUDE_TURN_IDS_ENABLED`), and the channel is answered only after `bac:hello`
+like every `bac:` channel. A host from before this feature has no such key,
+which a client reads as "does not name Claude turns".
