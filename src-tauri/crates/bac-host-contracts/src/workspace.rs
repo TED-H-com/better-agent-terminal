@@ -39,6 +39,10 @@ pub enum AgentPreset {
     ClaudeCodeWorktree,
     CodexAgent,
     CodexAgentWorktree,
+    AgyAgent,
+    AgyAgentWorktree,
+    GrokAgent,
+    GrokAgentWorktree,
 }
 impl AgentPreset {
     pub const fn as_str(&self) -> &'static str {
@@ -47,6 +51,10 @@ impl AgentPreset {
             Self::ClaudeCodeWorktree => "claude-code-worktree",
             Self::CodexAgent => "codex-agent",
             Self::CodexAgentWorktree => "codex-agent-worktree",
+            Self::AgyAgent => "agy-agent",
+            Self::AgyAgentWorktree => "agy-agent-worktree",
+            Self::GrokAgent => "grok-agent",
+            Self::GrokAgentWorktree => "grok-agent-worktree",
         }
     }
 
@@ -56,6 +64,10 @@ impl AgentPreset {
             "claude-code-worktree" => Some(Self::ClaudeCodeWorktree),
             "codex-agent" => Some(Self::CodexAgent),
             "codex-agent-worktree" => Some(Self::CodexAgentWorktree),
+            "agy-agent" => Some(Self::AgyAgent),
+            "agy-agent-worktree" => Some(Self::AgyAgentWorktree),
+            "grok-agent" => Some(Self::GrokAgent),
+            "grok-agent-worktree" => Some(Self::GrokAgentWorktree),
             _ => None,
         }
     }
@@ -85,6 +97,7 @@ pub enum Request {
     WorkspaceRead(ReadRequest),
     SessionLocate(LocateRequest),
     WorkspaceAddTerminal(AppendRequest),
+    Agents(crate::agents::Request),
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -191,6 +204,7 @@ pub enum OperationError {
     WriteFailed,
     LocationUnavailable(Vec<String>),
     LocationTooLarge,
+    AgentRequestFailed,
     Internal,
 }
 impl OperationError {
@@ -262,6 +276,12 @@ impl OperationError {
             Self::LocationTooLarge => (
                 "LOCATION_TOO_LARGE",
                 "Session locations exceed limit",
+                false,
+                json!({}),
+            ),
+            Self::AgentRequestFailed => (
+                "AGENT_REQUEST_FAILED",
+                "The host could not do this for the agent",
                 false,
                 json!({}),
             ),
@@ -472,6 +492,9 @@ pub fn parse_request(channel: &str, params: &Value) -> Result<Request, Operation
     let object = params
         .as_object()
         .ok_or(OperationError::InvalidRequest("params"))?;
+    if let Some(request) = crate::agents::parse(channel, object) {
+        return request.map(Request::Agents);
+    }
     if channel == "bac:workspace-add-terminal" {
         if object
             .keys()

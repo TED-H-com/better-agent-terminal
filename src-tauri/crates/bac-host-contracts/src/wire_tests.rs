@@ -350,15 +350,61 @@ fn poisoned_connection_returns_internal_error() {
 }
 
 #[test]
+fn agent_turn_ids_are_advertised_without_a_channel() {
+    let connection = Connection::default();
+    let reply = call(&connection, &hello());
+    assert_eq!(reply["value"]["features"]["agentTurnIds"], true);
+    assert!(!channels().any(|(_, feature, _)| *feature == "agentTurnIds"));
+    for channel in ["bac:agent-turn-ids", "bac:agentTurnIds"] {
+        assert_eq!(code(&call(&connection, &frame(channel))), "UNKNOWN_CHANNEL");
+    }
+}
+
+#[test]
+fn claude_turn_ids_are_the_feature_of_the_claude_turn_channel() {
+    let connection = Connection::default();
+    let request = frame("bac:claude-turn");
+    // Like every other channel, it needs hello first.
+    assert_eq!(code(&call(&connection, &request)), "NOT_OPTED_IN");
+    let reply = call(&connection, &hello());
+    assert_eq!(reply["value"]["features"]["claudeTurnIds"], true);
+    assert_eq!(
+        channels()
+            .filter(|(_, feature, _)| *feature == "claudeTurnIds")
+            .map(|(name, _, enabled)| (*name, *enabled))
+            .collect::<Vec<_>>(),
+        [("bac:claude-turn", true)]
+    );
+    // After hello its parameters are checked before anything runs.
+    assert_eq!(
+        call(&connection, &request),
+        crate::workspace::OperationError::InvalidRequest("params.sessionId").reply()
+    );
+    for channel in ["bac:claude-turns", "bac:claudeTurnIds", "bac:claude.turn"] {
+        assert_eq!(code(&call(&connection, &frame(channel))), "UNKNOWN_CHANNEL");
+    }
+}
+
+#[test]
 fn hello_features_and_limits_match_dispatch_constants() {
     let value = hello_value(HOST);
+    // The agent channels share one feature. Program turn identifiers enable no channel;
+    // Claude turn identifiers are the feature of their own channel.
     assert_eq!(
         value["features"].as_object().unwrap().len(),
-        STAGE_A_CHANNELS.len()
+        STAGE_A_CHANNELS.len() + 3
     );
-    for (_, feature, enabled) in STAGE_A_CHANNELS {
+    for (_, feature, enabled) in STAGE_A_CHANNELS
+        .into_iter()
+        .chain(crate::agents::AGENT_CHANNELS)
+        .chain(crate::agents::CLAUDE_TURN_CHANNELS)
+    {
         assert_eq!(value["features"][feature], enabled);
     }
+    assert_eq!(
+        value["features"]["agentTurnIds"],
+        crate::agents::AGENT_TURN_IDS_ENABLED
+    );
     assert_eq!(
         value["limits"],
         json!({

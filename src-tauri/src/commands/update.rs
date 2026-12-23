@@ -108,6 +108,10 @@ pub async fn update_check_native(
     channel: String,
 ) -> Result<Value, BridgeError> {
     let current = app.package_info().version.to_string();
+    // bac-hook: update-check-native
+    if crate::bac_updates::WITHHELD_REASON.is_some() {
+        return Ok(crate::bac_updates::check_native(&current, &channel));
+    }
     let updater = build_updater(&app, &channel)?;
     match updater.check().await {
         Ok(Some(update)) => Ok(json!({
@@ -135,6 +139,10 @@ pub async fn update_check_native(
 #[cfg(feature = "desktop")]
 #[tauri::command]
 pub async fn update_install(app: tauri::AppHandle, channel: String) -> Result<Value, BridgeError> {
+    // bac-hook: update-install
+    if crate::bac_updates::WITHHELD_REASON.is_some() {
+        return Ok(crate::bac_updates::install());
+    }
     let updater = build_updater(&app, &channel)?;
     let Some(update) = updater.check().await.map_err(|err| BridgeError {
         message: format!("update check failed: {err}"),
@@ -169,6 +177,10 @@ pub async fn update_install(app: tauri::AppHandle, channel: String) -> Result<Va
 #[tauri::command]
 pub async fn update_check(app: tauri::AppHandle) -> Result<Value, BridgeError> {
     let current_version = app.package_info().version.to_string();
+    // bac-hook: update-check
+    if crate::bac_updates::WITHHELD_REASON.is_some() {
+        return Ok(update_fallback(&current_version));
+    }
     crate::async_rt::spawn_blocking(move || check_update_native(&current_version))
         .await
         .map_err(|err| BridgeError {

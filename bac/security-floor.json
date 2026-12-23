@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "source": "Repository dependency alerts exported as of 2026-11-13; 150 records. Status reconciled on 2026-11-13.",
+  "source": "Repository dependency alerts exported as of 2026-12-22; 160 records. Status reconciled on 2026-12-22.",
   "packages": [
     {
       "package": "@hono/node-server",
@@ -148,12 +148,48 @@
       ]
     },
     {
+      "package": "cross-spawn",
+      "ecosystem": "npm",
+      "lockfiles": [
+        "node-sidecar/pnpm-lock.yaml",
+        "pnpm-lock.yaml"
+      ],
+      "minimum": "7.1.1",
+      "status": "enforced",
+      "advisories": [
+        {
+          "id": "GHSA-m6qr-m48x-3xhh",
+          "severity": "high",
+          "alerts": [
+            156,
+            157
+          ],
+          "firstPatched": "7.1.0",
+          "seedStates": [
+            "open"
+          ]
+        },
+        {
+          "id": "GHSA-w3gc-668g-rf8f",
+          "severity": "high",
+          "alerts": [
+            158,
+            159
+          ],
+          "firstPatched": "7.1.1",
+          "seedStates": [
+            "open"
+          ]
+        }
+      ]
+    },
+    {
       "package": "dompurify",
       "ecosystem": "npm",
       "lockfiles": [
         "pnpm-lock.yaml"
       ],
-      "minimum": "3.4.16",
+      "minimum": "3.5.0",
       "status": "enforced",
       "advisories": [
         {
@@ -234,6 +270,28 @@
           ]
         },
         {
+          "id": "GHSA-hrxw-jjj6-2g2j",
+          "severity": "high",
+          "alerts": [
+            155
+          ],
+          "firstPatched": "3.5.0",
+          "seedStates": [
+            "open"
+          ]
+        },
+        {
+          "id": "GHSA-qm7q-q8h9-jg8q",
+          "severity": "medium",
+          "alerts": [
+            154
+          ],
+          "firstPatched": "3.4.18",
+          "seedStates": [
+            "open"
+          ]
+        },
+        {
           "id": "GHSA-r47g-fvhr-h676",
           "severity": "medium",
           "alerts": [
@@ -278,7 +336,7 @@
           ]
         }
       ],
-      "reason": "One fixed advisory for this package records no first patched version; the floor is the highest first patched version among the others (3.4.16), and the resolved 3.4.17 exceeds it."
+      "reason": "One fixed advisory for this package records no first patched version; the floor is the highest first patched version among the others (3.5.0), and the resolved 3.5.1 exceeds it."
     },
     {
       "package": "esbuild",
@@ -438,7 +496,7 @@
         "node-sidecar/pnpm-lock.yaml",
         "pnpm-lock.yaml"
       ],
-      "minimum": "4.13.11",
+      "minimum": "4.13.26",
       "status": "enforced",
       "advisories": [
         {
@@ -581,6 +639,18 @@
           "firstPatched": "4.12.21",
           "seedStates": [
             "fixed"
+          ]
+        },
+        {
+          "id": "GHSA-fchq-xxfc-3c5m",
+          "severity": "low",
+          "alerts": [
+            161,
+            162
+          ],
+          "firstPatched": "4.13.26",
+          "seedStates": [
+            "open"
           ]
         },
         {
@@ -749,6 +819,30 @@
           ]
         }
       ]
+    },
+    {
+      "package": "i18next",
+      "ecosystem": "npm",
+      "lockfiles": [
+        "pnpm-lock.yaml"
+      ],
+      "minimum": "26.3.4",
+      "status": "enforced",
+      "advisories": [
+        {
+          "id": "GHSA-6jcc-5g8w-32mx",
+          "severity": "medium",
+          "alerts": [
+            151,
+            152
+          ],
+          "firstPatched": "26.3.4",
+          "seedStates": [
+            "open"
+          ]
+        }
+      ],
+      "reason": "One of this package's alerts names package.json; advisories reported against the root manifest apply to pnpm-lock.yaml, alongside the lock file alert for the same package. No 25.x release carries the fix, so package.json requires ^26.3.4."
     },
     {
       "package": "ip-address",
@@ -1031,6 +1125,28 @@
       ]
     },
     {
+      "package": "papaparse",
+      "ecosystem": "npm",
+      "lockfiles": [
+        "pnpm-lock.yaml"
+      ],
+      "minimum": "5.7.1",
+      "status": "enforced",
+      "advisories": [
+        {
+          "id": "GHSA-2m3w-6mh6-8j3w",
+          "severity": "high",
+          "alerts": [
+            160
+          ],
+          "firstPatched": "5.7.1",
+          "seedStates": [
+            "open"
+          ]
+        }
+      ]
+    },
+    {
       "package": "postcss",
       "ecosystem": "npm",
       "lockfiles": [
@@ -1305,6 +1421,28 @@
       ]
     },
     {
+      "package": "cookie",
+      "ecosystem": "rust",
+      "lockfiles": [
+        "src-tauri/Cargo.lock"
+      ],
+      "minimum": "0.18.3",
+      "status": "enforced",
+      "advisories": [
+        {
+          "id": "GHSA-8wcq-xq25-7fhm",
+          "severity": "medium",
+          "alerts": [
+            153
+          ],
+          "firstPatched": "0.18.3",
+          "seedStates": [
+            "open"
+          ]
+        }
+      ]
+    },
+    {
       "package": "glib",
       "ecosystem": "rust",
       "lockfiles": [
@@ -1423,7 +1561,7 @@
         "src-tauri/Cargo.lock"
       ],
       "minimum": "9.0.5",
-      "status": "open",
+      "status": "enforced",
       "advisories": [
         {
           "id": "GHSA-8hxf-qr8p-62x4",
@@ -1459,7 +1597,7 @@
           ]
         }
       ],
-      "reason": "Cargo.lock resolves zip 4.6.1 through tauri-plugin-updater 2.10.1; its Windows-only optional zip dependency (^4) is used to extract Windows updater archives, and the fixed 9.0.5 requires a major-version migration."
+      "note": "No supported target resolves zip: src-tauri/Cargo.toml builds tauri-plugin-updater without its zip feature, the plugin's only use of the crate, because releases publish bare installers. The floor stays to reject a zip below 9.0.5 if a later change brings the crate back."
     }
   ]
 }

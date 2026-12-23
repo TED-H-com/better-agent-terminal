@@ -44,6 +44,8 @@ Use a dedicated sync branch and retain review evidence outside the repository. T
    python3 scripts/verify-vendored-glib.py
    ```
 
+   `pnpm update` also rewrites the range of a direct dependency in `package.json`. Unless the range itself has to move, restore the manifest and run `pnpm install --lockfile-only`, which keeps the new resolution. Name a transitive package in a command of its own: named together with a direct dependency, it stays at its locked version.
+
    Substitute actual names/versions only where an update is needed. Both backport checks are required: the floor validates the exact version, local source and patch table, while the verifier validates source bytes. Never lower an advisory floor to represent a backport. Review every open entry and record its disposition.
 
    For Rust updates, follow [Raise a Rust dependency floor](#raise-a-rust-dependency-floor): compare the lock by parsed records, allow only the intended packages to differ, then require `--locked` resolution to pass.
@@ -98,6 +100,7 @@ Use a dedicated sync branch and retain review evidence outside the repository. T
    XDG_CONFIG_HOME="$test_home/.config" XDG_DATA_HOME="$test_home/.local/share" bash <<'SH'
    set -e
    node --test bac/tools/tests/*.test.mjs
+   node --test bac/tests/sidecar/*.test.mjs
    node bac/tools/run-upstream-tests.mjs
    pnpm exec tsx tests/projects-sidebar.test.ts
    pnpm run test:fast-mode
@@ -150,6 +153,51 @@ Use a dedicated sync branch and retain review evidence outside the repository. T
    ```
 
    Record exit 0 in the merge record. A clean content comparison cannot replace ancestry verification. Retain the review directory securely, then remove temporary copies when no longer needed.
+
+## Dashboard window hooks
+
+Keep the nine marked sites together when merging. Run `node --test bac/tools/tests/dashboard.test.mjs` and review new window enumerations, generated handlers and capability patterns for exposure of `bac-dashboard-*`.
+
+| File | Markers and behaviour to keep |
+| --- | --- |
+| `src-tauri/src/lib.rs` | `dashboard-module` includes the policy for desktop and tests. `dashboard-lifecycle` registers state and the last-window listener only with a GUI. `dashboard-guard` wraps the entire generated handler, including `dashboard-command`. |
+| `src-tauri/src/commands/app.rs` | `dashboard-active` and `dashboard-cycle` exclude Dashboard windows from active window selection and focus cycling. |
+| `src-tauri/src/commands/notification.rs` | `dashboard-notifications` excludes these windows before local notification fan-out. |
+| `renderer/src/components/Sidebar.tsx` | `dashboard-import` and `dashboard-entry` mount the local control beside Profiles and Settings, including in a remote profile. |
+
+Run the headless Rust tests filtered to `bac_dashboard`, the renderer tests and the browser checks in English and Traditional Chinese. On desktop, verify the real file sign-in and last-window behaviour with an isolated installation. On Linux also run the ignored display test under a virtual display: `xvfb-run -a cargo test --locked --lib bac_dashboard::webview_tests::a_page_reaches_native_code_only_while_its_channel_exists -- --ignored --exact` in `src-tauri`. It fails if wry renames or adds a page message handler. Run `bac_dashboard::webview_tests::a_link_that_leaves_the_dashboard_goes_to_the_opener_and_opens_no_window` the same way; it fails if a link that leaves the Dashboard no longer reaches the new-window handler or opens a window. The Dashboard window opens links through `commands::shell::shell_open_external` without a hook; if upstream renames or changes that function, keep the Dashboard on the app's one opener. Its download notice reads the app's language through `settings_load_impl`, the same reader the Dock badge uses, and shows a native message through the dialog plugin; both are used without a hook. Keep this command out of remote dispatch and the Dashboard window out of the application window registry.
+
+## Local host sharing hooks
+
+Sharing with the Connector on this computer (see the README) keeps the two files in `<data-dir>/bac/` current through three marked sites. `src-tauri/src/bac/local_host.rs` holds everything else.
+
+| File | Markers and behaviour to keep |
+| --- | --- |
+| `src-tauri/src/lib.rs` | `local-host-module` includes the module in every build, headless included. |
+| `src-tauri/src/remote_server.rs` | `local-host-start` runs right after a successful start has stored the running server. It hands over the held lock so the module can release it before it reads `connection_info()`. `local-host-rotation` runs right after `rotate_token` has persisted the new token and passes that token. The server lock is still held there, so the module must not read the connection. |
+
+Both hooks do nothing outside Unix or while no descriptor exists, log a failure through `commands::app::log_tauri` and never fail the start or the rotation. If upstream moves the start or the rotation, keep each hook after the point where the new facts are stored. If upstream changes `RemoteConnectionInfo`, its `AA:BB:…` fingerprint, `bound_host_for_interface` or the token format, review the module's conversions against the contract table in the README. Then run the Rust tests filtered to `bac_local_host`, `remote_server` and `bac_dashboard`. The `remote_server::profile_context_integration_tests::local_host_sharing` tests start a real server and connect with only the two files.
+
+## Claude turn hooks
+
+`bac:claude-turn` (see the README) names Claude turns through three marked sites. `node-sidecar/src/bac/claude-turns.mjs` holds the records and the answer.
+
+| File | Markers and behaviour to keep |
+| --- | --- |
+| `node-sidecar/src/handlers/claude-send.mjs` | `claude-turn-import` imports the module. `claude-turn-handoff` runs right after `live.push` has taken the prompt, where the send produces `accepted: true`, and only while the live query is open. |
+| `node-sidecar/src/lib/protocol.mjs` | `event-observers` tells every observer about each event in `sendEvent`, before it is written. The event is written unchanged. |
+
+If upstream moves the handoff, keep the hook at the one point where a prompt reaches the SDK; if upstream adds another emit function, every `claude:turn-end` must still pass the observers. Then run `node --test bac/tests/sidecar/claude-turns.test.mjs` and the Rust tests filtered to `claude_turn`.
+
+## Codex rollout history hooks
+
+A resumed Codex thread offers its whole rollout through the session's `remote_history::History`, as upstream does, but reads the rollout one line at a time. Four marked sites in `src-tauri/src/codex_app_server.rs` connect it; `src-tauri/src/bac/codex_rollout_history.rs` holds the reader, the batching and the install, and `src-tauri/src/bac/codex_rollout_history_tests.rs` its tests.
+
+| File | Markers and behaviour to keep |
+| --- | --- |
+| `src-tauri/src/codex_app_server.rs` | `codex-rollout-module` declares the module. `codex-history-continue` is the history converter in a form that carries its pairing and tool state between calls; `codex_history_items_from_content_at` calls it once with fresh state, so pages and the rollout reader share one converter. `codex-resume-history` in `resume_session_locked` replaces the one-page history build after `thread/resume`: it returns the newest page for the `claude:history` event and the reply, and installs the whole rollout; when reading the rollout fails, it installs that newest page instead, as the one-page build did. `codex-rollout-tests` includes the tests in the file's test module. |
+
+If upstream changes the converter loop, merge the change into the continuing form and keep `codex_history_items_from_content_at` a call to it; never keep a second copy. If upstream moves the history build of a resume, keep the hook after the session is stored with its `thread_id`, and keep the newest-page event and reply bounded. The install checks, under the sessions lock, that the session still holds the same history index and thread it had when the read began; keep that check if upstream changes stop, reset or account-change handling. If upstream changes `remote_history::History` or `MSG_BUFFER_CAP`, review the batching. Then run the headless Rust tests filtered to `rollout`, `codex_history`, `ingestion_never` and `claude_history_event_of`, and once the ignored `resumed_rollout_measurements_500mb` with `--nocapture` and a disk-backed `TMPDIR`.
 
 ## Raise a Rust dependency floor
 

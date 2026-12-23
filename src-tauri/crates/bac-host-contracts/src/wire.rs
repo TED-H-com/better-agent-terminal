@@ -147,11 +147,22 @@ fn build() -> Value {
     json!({"product":"bac","revision":revision,"release":release,"dirty":dirty})
 }
 
-pub fn hello_value(host: &str) -> Value {
-    let features: serde_json::Map<String, Value> = STAGE_A_CHANNELS
+// Every channel after hello, with the feature that enables it.
+fn channels() -> impl Iterator<Item = &'static (&'static str, &'static str, bool)> {
+    STAGE_A_CHANNELS
         .iter()
+        .chain(crate::agents::AGENT_CHANNELS.iter())
+        .chain(crate::agents::CLAUDE_TURN_CHANNELS.iter())
+}
+
+pub fn hello_value(host: &str) -> Value {
+    let mut features: serde_json::Map<String, Value> = channels()
         .map(|(_, feature, enabled)| ((*feature).to_owned(), Value::Bool(*enabled)))
         .collect();
+    features.insert(
+        "agentTurnIds".into(),
+        Value::Bool(crate::agents::AGENT_TURN_IDS_ENABLED),
+    );
     json!({"protocol":"bac/1","minor":0,"hostId":host,"build":build(),
         "features":features,
         "limits":{"requestBytes":REQUEST_BYTES,"resultBytes":RESULT_BYTES,"registrationBytes":REGISTRATION_BYTES,
@@ -303,10 +314,7 @@ impl Connection {
             *negotiated = Some(host.clone());
             return Ok(Prepared::Hello(hello_value(&host)));
         }
-        match STAGE_A_CHANNELS
-            .iter()
-            .find(|(name, _, _)| *name == channel)
-        {
+        match channels().find(|(name, _, _)| *name == channel) {
             None => Err(Error::UnknownChannel.reply()),
             Some((_, feature, false)) => Err(Error::UnsupportedFeature(feature).reply()),
             Some((_, _, true)) => {
@@ -319,6 +327,17 @@ impl Connection {
             }
         }
     }
+}
+
+/// The frame a client sends for `channel`. Upstream's client puts `args` in every invoke
+/// frame; a BAC frame has no such key, and `prepare` refuses one that does.
+pub fn client_frame(channel: &str, mut frame: Value) -> Value {
+    if channel.starts_with("bac:") {
+        if let Some(object) = frame.as_object_mut() {
+            object.remove("args");
+        }
+    }
+    frame
 }
 
 /// Never reflect an invalid/unbounded BAC invoke ID into the response envelope.

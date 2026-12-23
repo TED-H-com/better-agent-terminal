@@ -31,8 +31,8 @@
       "reason": "Derived sidecar resolutions preserve the restored npm advisory fixes.",
       "plan": "keep",
       "planReason": "Regenerate with targeted pnpm updates and validate frozen consistency plus the floor after each upstream merge.",
-      "added": 98,
-      "removed": 67,
+      "added": 102,
+      "removed": 71,
       "digest": null
     },
     {
@@ -49,13 +49,17 @@
     {
       "path": "node-sidecar/src/handlers/claude-send.mjs",
       "kind": "hook",
-      "feature": "PM producer",
-      "reason": "Five import/lifecycle lines reset input identity at reload and account for queued native inputs through finally.",
+      "feature": "PM producer, Claude turn identifiers",
+      "reason": "Five import/lifecycle lines reset input identity at reload and account for queued native inputs through finally. Two marked lines name the turn of a prompt when it is handed to the SDK: one import and one call right after live.push takes the prompt.",
       "plan": "keep",
-      "planReason": "Retain the smallest queue lifecycle hooks after moving input-state helpers to an own module; add bac-hook markers in a separately reviewed change.",
-      "added": 5,
+      "planReason": "Retain the smallest queue lifecycle hooks after moving input-state helpers to an own module; add bac-hook markers to the five lifecycle lines in a separately reviewed change. The Claude turn records stay in node-sidecar/src/bac/claude-turns.mjs.",
+      "added": 9,
       "removed": 0,
-      "digest": "3242809c2670b88e71641c1b9fd417b934ce7ee835cd9c5718dc1844209d1fef"
+      "digest": "bcc193babd10d110486a7cfd9ec9fe754c2537bb4b61131b2d15769740204e52",
+      "hooks": [
+        "claude-turn-import",
+        "claude-turn-handoff"
+      ]
     },
     {
       "path": "node-sidecar/src/handlers/codex.mjs",
@@ -69,6 +73,20 @@
       "digest": "5b08029b3d74ab36b0b25b4d1864843c1349d9e8b983dffad7426ab4abc9744e"
     },
     {
+      "path": "node-sidecar/src/lib/protocol.mjs",
+      "kind": "hook",
+      "feature": "Claude turn identifiers",
+      "reason": "One marked list of observers that sendEvent tells about every event before it writes the event, so the Claude turn records see each claude:turn-end at the single emit function instead of at every emit site. The events themselves are unchanged.",
+      "plan": "keep",
+      "planReason": "Retain the single observer list; the records and their observer live in node-sidecar/src/bac/claude-turns.mjs.",
+      "added": 3,
+      "removed": 0,
+      "digest": "43c20f39cce8151b11f6d6b92ca87374e488ccb64242d8b7f283d11b801c748e",
+      "hooks": [
+        "event-observers"
+      ]
+    },
+    {
       "path": "node-sidecar/src/lib/state.mjs",
       "kind": "legacy-patch",
       "feature": "PM producer",
@@ -78,6 +96,20 @@
       "added": 20,
       "removed": 0,
       "digest": "80aec9f0ff8415006b79a60f8e02fc2fa082e76bc4c182ad3011f0f375cf095e"
+    },
+    {
+      "path": "node-sidecar/src/server.mjs",
+      "kind": "hook",
+      "feature": "Antigravity and Grok agents",
+      "reason": "One marked line after the handlers are loaded installs the runtime of the agents that run in their own programs.",
+      "plan": "keep",
+      "planReason": "Retain the single installation line; the runtime stays in its own module directory and wraps the registered session handlers.",
+      "added": 2,
+      "removed": 0,
+      "digest": "0157be423bf110638c4f9de07b6d925454a08e87f4efd9a3ddbb0299ac3a43d8",
+      "hooks": [
+        "agent-runtime"
+      ]
     },
     {
       "path": "node-sidecar/tests/claude-send-ack.test.mjs",
@@ -96,10 +128,10 @@
       "feature": "security patches and archive test entry",
       "reason": "Security minimums/overrides and archive test invocation use the root dependency/test entrypoint.",
       "plan": "move-to-extension",
-      "planReason": "Retain the sharp range change (^0.34.5 excludes floor 0.35.5), ip-address@10 override (express-rate-limit pins 10.1.0), and mermaid>katex override (Mermaid requires ^0.16.47, excluding floor 0.18.2); dompurify ^3.3.3, esbuild ^0.28.0, mermaid ^11.13.0, vite ^8.0.0 and uuid ^14.0.0 already allow their patched floors and their raised minimums can be dropped with the floor enforced; tsx ^4.21.0 also allows 4.23.15, so its raised minimum can be dropped while the all-resolved esbuild floor forces an updated tsx resolution (upstream tsx 4.21.0 locks esbuild 0.27.7); zod@4 override is range-redundant (^4.0.0 peers allow 4.6.7) but has no floor entry, so dropping it requires a reviewed new floor or an explicit decision to accept that gap; move the fork archive test invocation to bac CI.",
-      "added": 14,
-      "removed": 9,
-      "digest": "fb1d626ee3f7b3cfaa5d4b7ba1883268a9b4197e154d6984a250d9fc8d99e994"
+      "planReason": "Retain the sharp range change (^0.34.5 excludes floor 0.35.5), the i18next range change (^25.8.18 excludes floor 26.3.4, and no 25.x release carries the fix; drop it when upstream requires 26.3.4 or later), ip-address@10 override (express-rate-limit pins 10.1.0), and mermaid>katex override (Mermaid requires ^0.16.47, excluding floor 0.18.2); dompurify ^3.3.3, esbuild ^0.28.0, mermaid ^11.13.0, vite ^8.0.0 and uuid ^14.0.0 already allow their patched floors and their raised minimums can be dropped with the floor enforced; tsx ^4.21.0 also allows 4.23.15, so its raised minimum can be dropped while the all-resolved esbuild floor forces an updated tsx resolution (upstream tsx 4.21.0 locks esbuild 0.27.7); zod@4 override is range-redundant (^4.0.0 peers allow 4.6.7) but has no floor entry, so dropping it requires a reviewed new floor or an explicit decision to accept that gap; move the fork archive test invocation to bac CI.",
+      "added": 15,
+      "removed": 10,
+      "digest": "836215776fad16f2b74ea4fa7c6eb0a6ef02d629e1955408800a51a2c8fa4602"
     },
     {
       "path": "pnpm-lock.yaml",
@@ -108,9 +140,23 @@
       "reason": "Derived root npm resolutions preserve restored transitive security fixes.",
       "plan": "keep",
       "planReason": "Use targeted pnpm updates, frozen consistency and all-resolved-version floor checks instead of pinning a textual digest.",
-      "added": 663,
-      "removed": 918,
+      "added": 681,
+      "removed": 938,
       "digest": null
+    },
+    {
+      "path": "renderer/src/components/AboutPanel.tsx",
+      "kind": "hook",
+      "feature": "desktop update policy",
+      "reason": "Show where to get a newer build when self-updates are withheld.",
+      "plan": "keep",
+      "planReason": "Keep the localized explanation and policy lookup in renderer/src/bac/.",
+      "added": 3,
+      "removed": 0,
+      "digest": "2315396fd1fc9838150e196d3427122e01a1e7488167fb1e7323cbeb946d137f",
+      "hooks": [
+        "about-updates"
+      ]
     },
     {
       "path": "renderer/src/components/CodexAgentPanel.tsx",
@@ -118,34 +164,114 @@
       "feature": "archive paging and Codex resume transport",
       "reason": "Panel owns the rollout before cursor, older-history loading and resume return handling for hosts that do not advertise their own scrollback; the button is hidden once a host supplies its history key.",
       "plan": "drop-when-upstream-has-it",
-      "planReason": "Upstream v3.2.22 pages earlier rows from a host-owned index. Remove this delta once the host feeds the whole rollout into that index in bounded memory.",
+      "planReason": "Upstream v3.2.22 pages earlier rows from the host-owned index only for remote and headless clients; a desktop window on this computer receives the original claude:history payload, which here carries only the newest bounded page, so this cursor is its only way to older rows. The host now feeds the whole rollout into that index; remove this delta once upstream offers the index's history key to desktop windows too.",
       "added": 29,
       "removed": 2,
       "digest": "33d1564e967a5aeeee75992d92974a2b35ac70c085cbeede12031d5f3afc6da0"
     },
     {
+      "path": "renderer/src/components/MainPanel.tsx",
+      "kind": "hook",
+      "feature": "Antigravity and Grok agents",
+      "reason": "Marked lines load the panel of these agents, mark their terminals and give them an arm of their own before the panel of the agents the app runs itself; one existing line now also counts them among the terminals that have no shell.",
+      "plan": "keep",
+      "planReason": "Retain the four sites; the panel and everything it shows stay in renderer/src/bac/.",
+      "added": 19,
+      "removed": 1,
+      "digest": "f70c0b1262d34a55fc710ee3561bd11fef4af15909407be102486be2f31d4500",
+      "hooks": [
+        "agent-panel-load",
+        "agent-panel-kind",
+        "agent-panel"
+      ]
+    },
+    {
+      "path": "renderer/src/components/SettingsPanel.tsx",
+      "kind": "hook",
+      "feature": "desktop update policy, Antigravity and Grok agents",
+      "reason": "One marked line at the end of the agent tab shows the settings section of these agents. The update section shows the build explanation in place of the controls while updates are withheld.",
+      "plan": "keep",
+      "planReason": "Keep both components in renderer/src/bac/ and leave the original update controls intact.",
+      "added": 7,
+      "removed": 0,
+      "digest": "61c75e132e2444ae392e92a0879a976674e5b5dfaddb7e62410139eefb8e5b38",
+      "hooks": [
+        "agent-settings",
+        "settings-updates"
+      ]
+    },
+    {
+      "path": "renderer/src/components/Sidebar.tsx",
+      "kind": "hook",
+      "feature": "local Dashboard",
+      "reason": "The sidebar footer is shared by local and remote windows. Import and mount the local Dashboard control there.",
+      "plan": "keep",
+      "planReason": "Keep the dialog, launcher call and translations under renderer/src/bac/.",
+      "added": 4,
+      "removed": 0,
+      "digest": "32e80fdca0c8206901b04bd278e6f30b80ab102827b9e4e1b6485fb17b7f21f2",
+      "hooks": [
+        "dashboard-import",
+        "dashboard-entry"
+      ]
+    },
+    {
+      "path": "renderer/src/components/WorkspaceView.tsx",
+      "kind": "hook",
+      "feature": "Antigravity and Grok agents",
+      "reason": "Marked lines keep a terminal of these agents from getting a shell, add the presets a host offers to the session types it supports, end the session when the terminal is closed and hand a restart to the panel.",
+      "plan": "keep",
+      "planReason": "Retain the four calls; what they do is in renderer/src/bac/agents.ts and is tested there.",
+      "added": 10,
+      "removed": 0,
+      "digest": "4ad0c5792ba0be973f8adf3e23793002a248471bf84f87bd89fd76ad56c20813",
+      "hooks": [
+        "agent-no-pty",
+        "agent-offered-presets",
+        "agent-close",
+        "agent-restart"
+      ]
+    },
+    {
+      "path": "renderer/src/types/agent-presets.ts",
+      "kind": "hook",
+      "feature": "Antigravity and Grok agents",
+      "reason": "One marked line adds the presets of these agents to the list of presets, so a saved terminal keeps its preset and its name.",
+      "plan": "keep",
+      "planReason": "Retain the single spread; the presets are listed in renderer/src/bac/agent-presets.ts and the preset id type is left as upstream has it.",
+      "added": 4,
+      "removed": 0,
+      "digest": "4211ff6c2634e8dc06e5c93b52b527f6d76ca3ae663537f1b6d2363e740aaa95",
+      "hooks": [
+        "agent-presets"
+      ]
+    },
+    {
       "path": "src-tauri/Cargo.lock",
       "kind": "dependency",
       "feature": "security patches, PM producer and error log",
-      "reason": "Derived graph includes restored Rust security versions, local GLib, PM libc and bat-error-log.",
+      "reason": "Derived graph includes restored Rust security versions, local GLib, PM libc and bat-error-log, and has no zip because the updater plugin is built without that feature. The application package also lists edges to the already locked webkit2gtk, wry and gtk for the Dashboard window.",
       "plan": "keep",
       "planReason": "Follow bac/SYNC.md#raise-a-rust-dependency-floor; compare parsed lock records so only intended packages differ, then require --locked resolution, floors and the exact backport source.",
-      "added": 182,
-      "removed": 86,
+      "added": 187,
+      "removed": 121,
       "digest": null
     },
     {
       "path": "src-tauri/Cargo.toml",
       "kind": "dependency",
-      "feature": "security patches, PM producer and error log, opt-in host contracts",
-      "reason": "Root manifest wires the local error logger, Linux libc and GTK-compatible GLib patch. The marked host-contract hook declares the dependency on the local bac-host-contracts crate.",
+      "feature": "security patches, PM producer and error log, opt-in host contracts, Dashboard window",
+      "reason": "Root manifest wires the local error logger, Linux libc and GTK-compatible GLib patch. The marked host-contract hook declares the dependency on the local bac-host-contracts crate. The updater plugin is required without its zip feature, which takes the zip crate out of every target. The marked Dashboard hooks name webkit2gtk, wry and gtk as Linux-only optional dependencies of the desktop feature, at the versions Tauri already locks: webkit2gtk removes the native message channel of the Dashboard window, wry and gtk drive the real webview in the display test. Optional dependencies of the feature rather than development dependencies keep the headless test build free of GTK.",
       "plan": "keep",
-      "planReason": "Retain dependency/module registration and GLib patch until GTK supports fixed glib; move PM-only libc to an own crate when runtime extraction permits.",
-      "added": 12,
-      "removed": 0,
-      "digest": "07b207e2b7aebadc16fe80d4292758bba88a8de53deef692b3d91e80797f9b86",
+      "planReason": "Retain dependency/module registration and GLib patch until GTK supports fixed glib; move PM-only libc to an own crate when runtime extraction permits. Restore the updater plugin's default features, and remove bac/tools/tests/updater-archives.test.mjs, when the plugin release upstream locks requires zip 9.0.5 or later (2.14.1 is the first), or sooner if releases start to publish archived installers.",
+      "added": 24,
+      "removed": 1,
+      "digest": "346827d5ff83347f4af71ce596f6c351b121744e84268daa38224adfb3cb8d58",
       "hooks": [
-        "host-dependency"
+        "host-dependency",
+        "dashboard-webkit",
+        "dashboard-webview-test",
+        "dashboard-webkit-feature"
       ]
     },
     {
@@ -200,12 +326,33 @@
       "path": "src-tauri/src/codex_app_server.rs",
       "kind": "legacy-patch",
       "feature": "PM producer and archive transport",
-      "reason": "Inline identity/epoch guards and Codex paging remain alongside registration of own PM runtime module.",
+      "reason": "Inline identity/epoch guards and Codex paging remain alongside registration of own PM runtime module. Four marked hooks feed a resumed thread's whole rollout into the history index: the module line, the converter's continuing form (the one-shot conversion calls it with fresh state), the resume call that replaces the one-page history build, and the test include.",
       "plan": "move-to-extension",
-      "planReason": "Extract input identity, history conversion and their tests to own modules, leaving small runtime lifecycle hooks; preserve upstream Fast and stale-turn behavior.",
-      "added": 387,
-      "removed": 20,
-      "digest": "ec4ad1f274c9c78bf6ea54b76ff3f7f3ceafc58ba940c64e55f48148777aed08"
+      "planReason": "Extract input identity, history conversion and their tests to own modules, leaving small runtime lifecycle hooks; preserve upstream Fast and stale-turn behavior. Rollout ingestion and its tests stay in src-tauri/src/bac/codex_rollout_history.rs.",
+      "added": 409,
+      "removed": 34,
+      "digest": "d1f788cd32d2a468e514ffd5b0dc0044185073618f9c8ceac37c279d517bda31",
+      "hooks": [
+        "codex-rollout-module",
+        "codex-history-continue",
+        "codex-resume-history",
+        "codex-rollout-tests"
+      ]
+    },
+    {
+      "path": "src-tauri/src/commands/app.rs",
+      "kind": "hook",
+      "feature": "local Dashboard",
+      "reason": "Active window selection and focus cycling enumerate all webviews. Use the application window map at both sites.",
+      "plan": "keep",
+      "planReason": "Keep filtering in the Dashboard module and retain the upstream window order and fallback rules.",
+      "added": 4,
+      "removed": 2,
+      "digest": "0e181cf1e0df913dad43d7a8754b05a389f601b240e272938bdc32dd3d1eae5c",
+      "hooks": [
+        "dashboard-active",
+        "dashboard-cycle"
+      ]
     },
     {
       "path": "src-tauri/src/commands/claude.rs",
@@ -217,6 +364,20 @@
       "added": 36,
       "removed": 16,
       "digest": "40a68812cfdcffdc1405a2358a5e0fdf92354aeec460e2c6df355b1a22261ef3"
+    },
+    {
+      "path": "src-tauri/src/commands/notification.rs",
+      "kind": "hook",
+      "feature": "local Dashboard",
+      "reason": "Notification updates collect all local window labels here. Exclude Dashboard windows before sending the payload.",
+      "plan": "keep",
+      "planReason": "Use the same reserved prefix as the command guard.",
+      "added": 2,
+      "removed": 0,
+      "digest": "5d50653048551fcc9801b4e8240bfc3f7ff46141ada2739e5f0611d7fef87f82",
+      "hooks": [
+        "dashboard-notifications"
+      ]
     },
     {
       "path": "src-tauri/src/commands/profile.rs",
@@ -244,26 +405,67 @@
       "digest": "1ba75ddd1c8dfc8e96774ce02519a3f7b067526c5cc6ce3b641080c84cd85549"
     },
     {
+      "path": "src-tauri/src/commands/update.rs",
+      "kind": "hook",
+      "feature": "desktop update policy",
+      "reason": "Return the existing no-update replies before polling releases or building an updater for local and remote requests.",
+      "plan": "keep",
+      "planReason": "Keep the decision and replies in src-tauri/src/bac/ and guard all three entry points until this build has its own channel.",
+      "added": 12,
+      "removed": 0,
+      "digest": "f99bef85027681e90cab6cbe6cc3e739f212edee2aeea7a9a7d14975fd15f608",
+      "hooks": [
+        "update-check-native",
+        "update-install",
+        "update-check"
+      ]
+    },
+    {
       "path": "src-tauri/src/lib.rs",
       "kind": "hook",
-      "feature": "error log and archive paging",
-      "reason": "Three crate-root/startup lines register transcript_file, install the logger and record startup failures.",
+      "feature": "error log, archive paging, desktop update policy, Antigravity and Grok agents, local Dashboard, connection sharing with the Connector on this computer",
+      "reason": "Three crate-root/startup lines register transcript_file, install the logger and record startup failures. Two marked sites declare the module of the app's own command for the agents that run in their own programs and register that command. The update policy module also gates plugin registration to prevent direct webview checks and installs. The Dashboard module is shared by desktop and display-free tests. The GUI builder owns window events, state and the only generated handler, so it installs the Dashboard listener, command and caller guard. One marked line declares the module that shares the server's connection with the Connector on this computer; the server and the Dashboard both call it, so it is declared at the crate root without a feature gate.",
       "plan": "keep",
-      "planReason": "Retain minimal module/startup wiring and add bac-hook markers in a later reviewed change.",
-      "added": 3,
+      "planReason": "Keep registration here and the command and policy in src-tauri/src/bac/. Add bac-hook markers to the three older lines in a later reviewed change.",
+      "added": 29,
+      "removed": 3,
+      "digest": "edbb377111d8de951730e5c9a9306dc9475a9c1088f4d2aeafb872ceca55d493",
+      "hooks": [
+        "agent-command",
+        "agent-command-handler",
+        "update-policy",
+        "update-plugin",
+        "dashboard-module",
+        "dashboard-lifecycle",
+        "dashboard-guard",
+        "dashboard-command",
+        "local-host-module"
+      ]
+    },
+    {
+      "path": "src-tauri/src/remote_client.rs",
+      "kind": "hook",
+      "feature": "opt-in host contracts",
+      "reason": "One marked line where the client builds an invoke frame leaves `args` out of the frame of a `bac:` channel: the host contract refuses a frame with a key it does not name.",
+      "plan": "keep",
+      "planReason": "Retain the single call; what a frame of the contract holds is decided in the bac-host-contracts crate.",
+      "added": 2,
       "removed": 0,
-      "digest": "f94dd9ab17106180125a40eafccc7fa69ebc12fabe920055dfd35e0af3aa614d"
+      "digest": "d8ca8cbe476dc6445c92ae2174c033a87289d331f392c7e558e3907c90e4639d",
+      "hooks": [
+        "client-frame"
+      ]
     },
     {
       "path": "src-tauri/src/remote_server.rs",
       "kind": "legacy-patch",
-      "feature": "PM producer, archive transport and error log, opt-in host contracts",
-      "reason": "Server embeds PM routing, bounded transport/backpressure, logging and regression tests. Small marked hooks register and dispatch the opt-in host handshake without sidecar fallback.",
+      "feature": "PM producer, archive transport and error log, opt-in host contracts, connection sharing with the Connector on this computer",
+      "reason": "Server embeds PM routing, bounded transport/backpressure, logging and regression tests. Small marked hooks register and dispatch the opt-in host handshake without sidecar fallback. Two marked lines refresh the files shared with the Connector on this computer after a successful start and after a token rotation; both do nothing while the person does not share the connection.",
       "plan": "move-to-extension",
       "planReason": "Separate PM bac routing and logger hooks from generic transport fixes, offer the latter upstream, and retain only lifecycle calls after compatibility review.",
-      "added": 275,
+      "added": 279,
       "removed": 31,
-      "digest": "1c1b84142c2eebbb5101449d609f532e21115d5492c5f0d8966989f8d46ad24d",
+      "digest": "d33ac482e5f61ab9f7180f0ec144d68250764028ff251826d5c67cd33032727e",
       "hooks": [
         "host-module",
         "host-connection",
@@ -271,7 +473,9 @@
         "host-invoke-connection",
         "host-dispatch",
         "host-reply-id",
-        "host-fixture-tests"
+        "host-fixture-tests",
+        "local-host-start",
+        "local-host-rotation"
       ]
     },
     {
@@ -295,7 +499,7 @@
       "feature": "archive paging and Codex resume transport",
       "reason": "Existing source-shape assertion accepts the additive before cursor return type.",
       "plan": "drop-when-upstream-has-it",
-      "planReason": "Drop this assertion delta together with the panel's rollout cursor, once the host feeds upstream's history index.",
+      "planReason": "Drop this assertion delta together with the panel's rollout cursor, once upstream offers the history index's key to desktop windows on this computer.",
       "added": 1,
       "removed": 1,
       "digest": "425c040110447dad4dfa6f99d617dab469850f1ddf39b03b74a9f7e127f84104"
@@ -362,12 +566,20 @@
       "feature": "documentation"
     },
     {
+      "path": "node-sidecar/src/bac/",
+      "feature": "Antigravity and Grok agents"
+    },
+    {
       "path": "node-sidecar/src/lib/archive-page.mjs",
       "feature": "archive paging"
     },
     {
       "path": "node-sidecar/tests/archive-history-paging.test.mjs",
       "feature": "archive paging"
+    },
+    {
+      "path": "renderer/src/bac/",
+      "feature": "desktop update policy, Antigravity and Grok agents, local Dashboard"
     },
     {
       "path": "scripts/pm-server-package.py",
@@ -394,8 +606,32 @@
       "feature": "read-only workspace contracts"
     },
     {
+      "path": "src-tauri/src/bac/codex_rollout_history.rs",
+      "feature": "Codex rollout history index"
+    },
+    {
+      "path": "src-tauri/src/bac/codex_rollout_history_tests.rs",
+      "feature": "Codex rollout history index"
+    },
+    {
+      "path": "src-tauri/src/bac/commands_agents.rs",
+      "feature": "desktop update policy, Antigravity and Grok agents"
+    },
+    {
       "path": "src-tauri/src/bac/commands_profile.rs",
       "feature": "workspace terminal append"
+    },
+    {
+      "path": "src-tauri/src/bac/dashboard/",
+      "feature": "local Dashboard and central controls"
+    },
+    {
+      "path": "src-tauri/src/bac/local_host.rs",
+      "feature": "connection sharing with the Connector on this computer"
+    },
+    {
+      "path": "src-tauri/src/bac/local_host_tests.rs",
+      "feature": "connection sharing with the Connector on this computer"
     },
     {
       "path": "src-tauri/src/bac/remote_server.rs",
@@ -408,6 +644,10 @@
     {
       "path": "src-tauri/src/bac/remote_server_tests.rs",
       "feature": "opt-in host contracts"
+    },
+    {
+      "path": "src-tauri/src/bac/updates.rs",
+      "feature": "desktop update policy"
     },
     {
       "path": "src-tauri/src/bac/window_registry.rs",

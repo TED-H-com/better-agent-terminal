@@ -427,6 +427,8 @@ impl RustRemoteServerState {
         };
         let result = start_result(&running);
         *guard = Some(running);
+        // bac-hook: local-host-start
+        crate::bac_local_host::started(self, &ctx, &data_dir, guard);
         Ok(result)
     }
 
@@ -557,6 +559,8 @@ impl RustRemoteServerState {
         }
         let data_dir = app.data_dir()?;
         persist_token(&data_dir, &new_token);
+        // bac-hook: local-host-rotation
+        crate::bac_local_host::rotated(app, &data_dir, &new_token);
         let now = unix_ms();
         let mut revoked: Vec<RemoteClientInfo> = Vec::new();
         if let Ok(mut clients) = running.clients.lock() {

@@ -7,6 +7,7 @@ import { PromptBox } from './PromptBox'
 import { getAgentPreset } from '../types/agent-presets'
 import { workspaceStore } from '../stores/workspace-store'
 import { WorktreeMergedChip } from './WorktreeMergedChip'
+import { isBacAgentPreset } from '../bac/agent-presets'
 
 // Lazy load heavy components
 const ClaudeAgentPanel = lazy(() => import('./ClaudeAgentPanel').then(m => ({ default: m.ClaudeAgentPanel })))
@@ -15,6 +16,8 @@ const ClaudeChannelAgentPanel = lazy(() => import('./ClaudeChannelAgentPanel').t
 const ClaudeCliAgentPanel = lazy(() => import('./ClaudeCliAgentPanel').then(m => ({ default: m.ClaudeCliAgentPanel })))
 const ClaudeCliPanel = lazy(() => import('./ClaudeCliPanel').then(m => ({ default: m.ClaudeCliPanel })))
 const WorkerPanel = lazy(() => import('./WorkerPanel').then(m => ({ default: m.WorkerPanel })))
+// bac-hook: agent-panel-load
+const AcpAgentPanel = lazy(() => import('../bac/AcpAgentPanel').then(m => ({ default: m.AcpAgentPanel })))
 
 interface MainPanelProps {
   terminal: TerminalInstance
@@ -35,7 +38,9 @@ export const MainPanel = memo(function MainPanel({ terminal, isActive, onClose, 
   const isSdkManaged = terminal.agentPreset === 'claude-code' || terminal.agentPreset === 'claude-code-v2' || terminal.agentPreset === 'claude-code-worktree' || terminal.agentPreset === 'codex-agent' || terminal.agentPreset === 'codex-agent-worktree' || terminal.agentPreset === 'codex-fugu'
   const isClaudeCli = terminal.agentPreset === 'claude-cli' || terminal.agentPreset === 'claude-cli-worktree'
   const isCodexAgent = terminal.agentPreset === 'codex-agent' || terminal.agentPreset === 'codex-agent-worktree' || terminal.agentPreset === 'codex-fugu'
-  const isClaudeCode = isSdkManaged
+  // bac-hook: agent-panel-kind
+  const isBacAgent = isBacAgentPreset(terminal.agentPreset)
+  const isClaudeCode = isSdkManaged || isBacAgent
   const hasRuntimeError = !!terminal.runtimeError
   const agentConfig = isAgent ? getAgentPreset(terminal.agentPreset!) : null
   const agentColorStyle = agentConfig
@@ -212,6 +217,19 @@ export const MainPanel = memo(function MainPanel({ terminal, isActive, onClose, 
               isActive={isActive}
               workspaceId={workspaceId}
               onClose={onClose}
+              showUserMsg={showUserMsg}
+              showAssistantMsg={showAssistantMsg}
+              showToolMsg={showToolMsg}
+              showThinkingMsg={showThinkingMsg}
+            />
+          </Suspense>
+        ) : isBacAgent ? (
+          // bac-hook: agent-panel
+          <Suspense fallback={<div className="loading-panel" />}>
+            <AcpAgentPanel
+              terminal={terminal}
+              isActive={isActive}
+              isRemoteConnected={isRemoteConnected}
               showUserMsg={showUserMsg}
               showAssistantMsg={showAssistantMsg}
               showToolMsg={showToolMsg}

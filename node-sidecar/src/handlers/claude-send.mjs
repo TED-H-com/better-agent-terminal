@@ -60,6 +60,8 @@ import { buildCanUseTool } from './claude-permission.mjs'
 import { invalidateSessionCommandCache } from './claude-readonly.mjs'
 import { LiveQuery } from '../lib/live-query.mjs'
 import { isCodexSession, sendCodexMessage, isCodexAgentPreset } from './codex.mjs'
+// bac-hook: claude-turn-import
+import { handedOff as claudeTurnHandedOff } from '../bac/claude-turns.mjs'
 
 let userEchoSeq = 0
 const MAX_CLIENT_MESSAGE_REQUESTS = 256
@@ -1306,6 +1308,8 @@ async function performSendMessage(params, onAccepted) {
     // enqueues nothing, so that one is left for the caller to see as an error.
     const pushed = live.push(userMessage)
     if (!live.isClosed) onAccepted?.()
+    // bac-hook: claude-turn-handoff
+    if (!live.isClosed) claudeTurnHandedOff(s, params)
     const result = await pushed
     // Give SDK builds that end the generator immediately after a result a
     // chance to flip LiveQuery.isClosed before the next queued send starts.

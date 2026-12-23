@@ -35,6 +35,12 @@ jobs:
           pnpm --dir node-sidecar install --frozen-lockfile
       - name: Test BAC tools
         run: node --test bac/tools/tests/*.test.mjs
+      - name: Test the agent runtime against a scripted agent
+        run: node --test bac/tests/sidecar/*.test.mjs
+      - name: Test the agent screens against a stand-in for the app
+        run: |
+          pnpm exec tsc --noEmit --pretty false -p bac/tests/renderer
+          pnpm exec tsx --test bac/tests/renderer/*.test.ts
       - name: Check security floor and local backport provenance
         run: node bac/tools/check-security-floor.mjs
       - name: Require the offline verification baseline to be the recorded upstream base
@@ -102,6 +108,21 @@ jobs:
       - name: Test Linux desktop workspace with default features
         working-directory: src-tauri
         run: cargo test --workspace --locked
+      - name: Test the Dashboard webviews under a virtual display
+        working-directory: src-tauri
+        env:
+          WEBKIT_DISABLE_COMPOSITING_MODE: '1'
+          WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          GDK_BACKEND: x11
+        run: |
+          sudo apt-get install --no-install-recommends -y xvfb
+          xvfb-run -a cargo test --locked --lib \
+            bac_dashboard::webview_tests::a_page_reaches_native_code_only_while_its_channel_exists \
+            -- --ignored --exact
+          xvfb-run -a cargo test --locked --lib \
+            bac_dashboard::webview_tests::a_link_that_leaves_the_dashboard_goes_to_the_opener_and_opens_no_window \
+            -- --ignored --exact
       - name: Check inventory and native lock/manifest consistency
         run: node bac/tools/check-upstream-inventory.mjs
       - name: Require unchanged tracked source

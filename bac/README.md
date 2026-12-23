@@ -12,6 +12,61 @@
 
 **Merges:** put features in our own modules, crates and i18n namespace. Keep changes in upstream files small and explained. Never reformat, rename, reorder, clean up or fix unrelated upstream code, hand-edit locks, or reshape existing IPC contracts.
 
+## Dashboard window
+
+Open **Dashboard** in the sidebar, then **Choose…** and select a trusted Connector program. Prefer `batc` from the Connector package or installer. The installer keeps `~/.local/bin/batc` pointing to the current version, so the saved path survives updates. The app passes the `managed-runtime` subcommand itself. It can also run `batc-managed-runtime` directly from the data directory where Connector Desktop unpacks it. That path can change when Connector Desktop updates. On Windows both names require `.exe` and ignore ASCII case.
+
+Choosing runs the program to check its protocol and support for the embedded Dashboard. The app saves only the chosen program path in `<application data>/bac/dashboard.json`. Use **Check again** to inspect the current choice and any stop record without starting a service. No stop record alone can prove that the central is running.
+
+On POSIX systems `<application data>/bac/` is the app's own folder and only the account can write to it. Every writer creates it with mode 0700. When it was created writable by the group or others, for example by an earlier build under a umask of 002, the app makes it private (mode 0700) the next time it reads or writes the Dashboard choice or the files shared with the Connector, then uses it. A link, a file or another account's directory in its place is refused and left as it is. The rule lives in `bac_host_contracts::folder`. The host identity in the same folder keeps its own stricter rule: it refuses such a folder until one of these steps has made it private.
+
+The controls always apply to this computer, including in a window connected to another host. Connector chooses its standard per-user data directory through `describe` and shares that installation with Connector Desktop. **Open Dashboard** can create or start it. Use **Start** to lift an explicit stop. The launcher decides whether an installation can be started or upgraded. Confirming **Stop central** asks once on behalf of all programs using the service. Active work can prevent the stop. The app never forces the service to quit.
+
+The central serves the Dashboard in a private app window. Reopening focuses it. Closing it or the last regular window leaves the central alone. The app uses the one-use sign-in file, never reads the installation's credentials, never passes a bearer to the page, a URL, a command line or a log, and denies the Dashboard access to application commands.
+
+The runtime is installed separately. After sign-in the window allows layout links with query strings at the central's own Dashboard address. It refuses navigation to another path, port or site. Dashboards on other computers are outside these controls. File sign-in on WebView2 and WKWebView has been reviewed in source only.
+
+A link that the Dashboard opens in a new window, such as a pull request, never gets a window of the app. After sign-in, the app hands its address to the system's default browser in the same way it opens other links when the address is an `https` or `http` page with a host, without a user name or password, up to 2,048 characters long and not at the central's own origin. Everything else is refused as before: links before sign-in has finished, the central's own pages, `file:`, `javascript:`, `data:`, `blob:` and other schemes, and malformed or longer addresses. A plain link that asks the window itself to go to another site, such as the Setup guide or the agents documents in About, gets the same treatment: after sign-in, an address that passes the same rule is refused in the window, which stays at the Dashboard, and handed once to the system's default browser. The central's own Dashboard pages stay normal navigation in the window, and every other refused navigation stays silent. The rule is the same on every platform; it has been run on Linux only.
+
+Downloads that the signed-in Dashboard starts, such as a report, an artifact revision or a diagnostics export, end up in the Downloads folder that the platform reports for the person, or in `Downloads` in the home directory when the platform reports none; a missing folder is created. Only an object URL that the Dashboard page created or an `http` address of the central's own origin is accepted, and only after sign-in; every other download is refused as before. WebKitGTK asks to open the object URL in the window before it starts the download, so after sign-in the window also accepts a navigation to an object URL of the central's own origin. The suggested name loses any directory part, separators, characters that Windows does not allow, control characters and leading dots, gets a leading underscore when it would name a Windows device (`CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9`, `LPT1`–`LPT9`, in any letter case and with any extension), is cut at a character boundary to 200 bytes of UTF-8 with its extension kept, and is never empty (`download`). The webview writes each download into a new directory of its own that the app creates below its data directory (`bac/dashboard-downloads/`, readable only by the person on Unix); nothing is written into the Downloads folder while the download runs. When it has finished, the file gets a name in the Downloads folder that nothing has taken: the first free one of `name.ext`, `name (1).ext`, `name (2).ext`, …, made as a second link to the file or, where the filesystem cannot link it there, as a new file filled with a copy. An existing file is never replaced or removed, even one that appears while the download runs. The staging directory is removed afterwards in every outcome, and when the window closes with downloads still running; a crash of the app can leave a staging directory behind in the app's data directory. Nothing is opened or run afterwards. A native message beside the Dashboard window says where the file was saved, that the download failed, or that no Downloads folder could be found; a failed download never creates anything in the Downloads folder. The message follows the app's language in English or Traditional Chinese and uses English for the other languages. Linux reports a Downloads folder only when `user-dirs.dirs` has an `XDG_DOWNLOAD_DIR` entry, which minimal installations lack; there the download goes to `Downloads` in the home directory. Only when no home directory is known either is nothing saved, and the message says that no Downloads folder could be found. These rules are platform-neutral; they have been run on Linux only.
+
+On Linux the Dashboard window has no native message channel: its page cannot send anything to the app. On Windows and macOS the channel is still there, and refusing application commands from the window is the only layer that keeps the page away from them.
+
+## Sharing with the Connector on this computer
+
+The Connector on the same computer can work with this application's workspaces and sessions without a pasted Connection URL. The **Dashboard** dialog shows whether they are shared and offers **Share with this computer's Connector…**. On Windows it says instead that this sharing is not available there yet and offers no button (see the limits below). Nothing is written until the person confirms. The confirmation says exactly what allowing does: once sharing is in effect, the application's server starts each time the application starts, and the Connector on this computer can read the server's connection token from a file that only this account can read; then choose **This computer** in the Dashboard's setup. The texts exist in English and Traditional Chinese, and in the app's other languages.
+
+After the confirmation, a stopped server is started through the same call that Settings uses, with the saved port and interface and the same defaults (9876, localhost). A running server is never restarted, and the chosen port and interface never change. Then the app writes two files in `<application data>/bac/`. Only when the app answers that they are shared does the dialog turn on the existing **start the server with the application** setting; every other answer leaves the setting as it was. Two cases end before anything is changed, with a notice in the dialog and the sharing shown as it is. A stopped server whose saved interface is Tailscale is not started, because the page cannot know whether it would listen on the tailnet; the notice asks for localhost or All interfaces in Settings → Remote. A start that fails, for example because another program uses the port, asks no file to be written; the notice says that the server could not be started and to start it in Settings → Remote, without the error text. In a window connected to another host the dialog still applies to this computer.
+
+What is shared is the server's address on this computer, its certificate pin and its current connection token: the same facts as a Connection URL. Nothing else is shared. The server's own token and certificate files, the wire protocol, the profiles list and the settings stay as they are.
+
+The file contract is the Connector's, from its design document `docs/design/local-host.md`, section *Application sharing contract*:
+
+**`local-host.json`**: UTF-8 JSON, one object, at most 4096 bytes, with exactly these keys:
+
+| Key | Value |
+| --- | --- |
+| `schema` | the integer `1` |
+| `url` | `wss://127.0.0.1:<port>`, exactly this form: decimal port 1–65535 without leading zeros, nothing after it (no slash, path, query or user information) |
+| `fingerprint` | exactly 64 characters `0-9A-F`: the SHA-256 of the server certificate (DER), upper case, no separators |
+
+**`local-host.token`**: the server's current connection token: 8–4096 printable ASCII characters without whitespace (`!`…`~`), optionally followed by one line feed, and nothing else.
+
+Both are regular files owned by the person. On POSIX systems they have mode 0600, the app creates a missing `bac/` directory with mode 0700, and the files are never links. The app replaces each file atomically: it writes a new file in the same directory and then renames it. When `bac/` or either name is a link, a directory where a file belongs, or `bac/` is not a directory or belongs to another account, the app writes nothing and the dialog reports a failure. The token file is written first, then the descriptor. The pin is the server's own fingerprint without its colons.
+
+The descriptor exists exactly while the person allows the sharing. The app keeps the files current at two moments, and only when the descriptor exists. After a start, it rewrites the token file and then the descriptor. After a token rotation in Settings, it rewrites the token file, and the Connector stays connected with no setup step. A failure to write is logged and never fails the start or the rotation.
+
+The dialog reports one of six states: not shared; shared; shared but the server is stopped; the server does not listen on this computer's loopback address; failed (the files could not be written or no longer match the server); not available on this system (every system that is not a Unix one, Windows included).
+
+To stop, choose **Stop sharing** in the dialog. It asks for no confirmation and removes the descriptor first, then the token file. Stopping twice is harmless. The server keeps running, and the dialog says that it can be stopped in Settings → Remote. No setting changes. The Connector's setup then names the host and says that the application no longer shares its connection.
+
+Limits:
+
+- **Loopback only.** The files are written only when the server listens on `127.0.0.1` (interface localhost) or on `0.0.0.0` (all interfaces), and the address in the descriptor is always `wss://127.0.0.1:<port>`. A server bound only to a Tailscale address is not shared; the dialog asks for localhost or All interfaces in Settings → Remote. Use the Connection URL for other cases.
+- **No headless confirmation.** The headless server has no confirmation screen and never creates the files. When the descriptor already exists in its data directory, its start and its rotation keep the files current there as well.
+- **Not on Windows yet.** The files must be readable by the person alone, and the app makes them so only with Unix modes. On Windows they would inherit the access list of the data directory, which the Connector's reader refuses (it accepts only the person and SYSTEM) and which can let other accounts read the token. So outside Unix the dialog says that sharing with the Connector on this computer is not available on Windows yet and offers no button, the app writes neither file, and the server's start and token rotation refresh nothing. The native removal still deletes both files where they exist, but the dialog offers no button for it there. Use the Connection URL on Windows. macOS has not been run.
+- **An address change needs a new host in the Connector.** A start on another port rewrites the descriptor, but the Connector keeps the address and pin it set up, so a changed port needs a new host there.
+
 ## Checks
 
 Run from the repository root with Node 24, the pinned pnpm, Rust and installed dependencies:
@@ -21,15 +76,43 @@ node bac/tools/check-upstream-inventory.mjs
 node bac/tools/check-security-floor.mjs
 python3 scripts/verify-vendored-glib.py
 node --test bac/tools/tests/*.test.mjs
+node --test bac/tests/sidecar/*.test.mjs
+pnpm exec tsc --noEmit --pretty false -p bac/tests/renderer
+pnpm exec tsx --test bac/tests/renderer/*.test.ts
 ```
 
 The inventory rejects unlisted differences, stale entries, changed diff digests, hook-marker inconsistencies and own-path collisions. It checks staged and unstaged content. `--update` refreshes counts and digests only for existing entries; review every resulting change.
+
+The tests in `bac/tests/sidecar/` run the sidecar's runtime for the agents that work through their own programs against a scripted agent, and Claude's sending against a stand-in for Claude's SDK. They start no installed agent and need no account.
+
+For Antigravity and Grok, `features.agentTurnIds` in `bac:hello` tells clients that each prompt handed to the program has a unique `payload.turnId` (`batp-` followed by 32 lowercase hexadecimal characters) only in its `claude:turn-end` event. This includes interruptions, aborts and errors after handoff. A terminal without a sent prompt has no identifier. Reading the retained event again returns the same identifier.
+
+For Claude sessions, `features.claudeTurnIds` in `bac:hello` tells clients that `bac:claude-turn` with `{sessionId, clientMessageId}` names the turn a prompt became once the sidecar handed it to Claude's SDK: `unknown`, `open` with its `turnId` (the same shape), or `ended` with the `reason` and `sdkSessionId` of that turn's first `claude:turn-end`. Claude's own events, replies, metadata and history stay as upstream sends them. The answers come from the sidecar's memory: a record stays 15 minutes after its turn ended (the host's replay keeps the terminal for 10), 24 hours while open, at most 256 per session and 8,192 in all. The contract describes the rules.
+
+The tests in `bac/tests/renderer/` run the page's side of those agents against a stand-in for the app: what the page knows of the agents a host offers, how a terminal gets its session, the timeline, the settings form and the texts in the app's four languages. They start no app and no agent.
+
+`bac/tests/browser/agent-screens.mjs` runs the screens of those agents from end to end: the built page in a browser, the sidecar's runtime behind it and the scripted agent in place of the real programs. It follows a terminal from the menu to its session, a turn with a tool call and a question, the stop, the restart, the earlier conversations, the settings, the close and what a window of a remote host shows, in any of the app's languages. The app does not depend on a browser driver, so this check is run by hand and is not part of CI. It needs the built page and a Playwright package with its Chromium from elsewhere:
+
+```sh
+pnpm run compile
+BAC_PLAYWRIGHT=/path/to/node_modules/playwright node bac/tests/browser/agent-screens.mjs zh-TW
+```
 
 The four basic rejection cases are an edit to an uninventoried upstream file, an inventoried file restored to upstream, an unacknowledged edit to an inventoried file, and a resolved dependency below its enforced floor. Tests cover each case; none can be accepted by silently adding an inventory reason.
 
 The wire comparison in `bac/tests/differential/` is the check for the first compatibility rule: it runs one client script against the recorded upstream release's `bat-server` and ours, and fails on any difference that `allowed-differences.json` does not explain and on any allowance that is no longer needed. Its README describes the run; it builds both servers, so it is slower than the checks above.
 
 Lock digests are not pinned. The inventory validates manifests with offline, frozen pnpm checks on scratch copies and `cargo metadata --locked --offline`; missing caches must be populated through the normal locked install/build. The floor reader checks every resolved version, rejects unsupported package-record formats, and enforces exact local backport provenance. The separate GLib verifier checks the patched source bytes. Open floor entries are reported explicitly.
+
+## Desktop updates
+
+This build does not update itself. The upstream release channel would replace it with the official Better Agent Terminal application and remove this build's additions.
+
+`src-tauri/src/bac/updates.rs` defines the policy. The marked hooks in `update_check`, `update_check_native` and `update_install` consult it before any update work. Remote requests use the same commands. The `update-plugin` hook in `src-tauri/src/lib.rs` also checks the policy before registering the updater plugin.
+
+Enabling updates requires a separate release channel with its own signing key and endpoints. Choosing that channel is a separate decision for the project owner.
+
+The standalone installers in this repository still point to upstream. The running application does not use them.
 
 ## Add a hook
 

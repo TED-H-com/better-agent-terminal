@@ -3,6 +3,8 @@
  * 定義支援的 AI Agent CLI 工具及其屬性
  */
 
+import { BAC_AGENT_PRESETS } from '../bac/agent-presets'
+
 export interface AgentPreset {
   id: string;
   name: string;
@@ -108,6 +110,8 @@ export const AGENT_PRESETS: AgentPreset[] = [
     color: '#10a37f',
     backend: 'pty',
   },
+  // bac-hook: agent-presets
+  ...BAC_AGENT_PRESETS,
   {
     id: 'none',
     name: 'Terminal',

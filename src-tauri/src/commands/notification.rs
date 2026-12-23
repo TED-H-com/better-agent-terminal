@@ -1128,6 +1128,8 @@ fn publish_update(app: &HostContext, state: &NotificationState) {
         let local_windows: Vec<String> = handle
             .webview_windows()
             .keys()
+            // bac-hook: dashboard-notifications
+            .filter(|label| !crate::bac_dashboard::reserved(label))
             .filter(|label| remote_profile_target_id(handle, label).is_none())
             .cloned()
             .collect();

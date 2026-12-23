@@ -351,7 +351,8 @@ fn build_window_now(app: &AppHandle, window_id: &str) -> Result<(), String> {
 
 #[cfg(feature = "desktop")]
 fn active_webview_window(app: &AppHandle) -> Option<WebviewWindow> {
-    let windows = app.webview_windows();
+    // bac-hook: dashboard-active
+    let windows = crate::bac_dashboard::desktop::bat_windows(app);
     windows
         .values()
         .find(|window| window.is_focused().unwrap_or(false))
@@ -669,7 +670,8 @@ fn next_window_label(mut labels: Vec<String>, current: &str) -> Option<String> {
 #[cfg(feature = "desktop")]
 #[tauri::command]
 pub fn app_focus_next_window(app: AppHandle, window: WebviewWindow) -> bool {
-    let windows = app.webview_windows();
+    // bac-hook: dashboard-cycle
+    let windows = crate::bac_dashboard::desktop::bat_windows(&app);
     if windows.len() <= 1 {
         return false;
     }

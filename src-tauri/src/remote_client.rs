@@ -936,6 +936,8 @@ fn client_loop(
                     if let Some(context_id) = context_id {
                         frame["contextId"] = Value::String(context_id);
                     }
+                    // bac-hook: client-frame
+                    let frame = bac_host_contracts::wire::client_frame(&channel, frame);
                     match send_json_frame(&mut ws, frame, compression) {
                         Ok(()) => {
                             pending.insert(

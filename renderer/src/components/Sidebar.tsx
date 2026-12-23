@@ -6,6 +6,8 @@ import { WORKSPACE_COLORS } from '../types'
 import { workspaceStore } from '../stores/workspace-store'
 import { ActivityIndicator } from './ActivityIndicator'
 import { ProjectsSidebar } from './ProjectsSidebar'
+// bac-hook: dashboard-import
+import { DashboardControl } from '../bac/DashboardControl'
 import { NotificationBell } from './NotificationBell'
 import { isTauriNativeDropInside, listenTauriNativeDrop } from '../utils/tauri-native-drop'
 import {
@@ -829,6 +831,8 @@ export function Sidebar({
           {t('sidebar.addWorkspace')}
         </button>
         <div className="sidebar-footer-buttons">
+          {/* bac-hook: dashboard-entry */}
+          <DashboardControl />
           <button className="settings-btn" onClick={onOpenProfiles}>
             {t('sidebar.profiles')}
           </button>

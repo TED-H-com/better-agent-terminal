@@ -43,6 +43,19 @@ mod remote_tool_preview;
 mod sidecar;
 #[cfg(feature = "desktop")]
 mod window_registry;
+// bac-hook: agent-command
+#[cfg(any(feature = "desktop", test))]
+#[path = "bac/commands_agents.rs"]
+mod bac_agents_cmd;
+// bac-hook: update-policy
+#[cfg(any(feature = "desktop", test))]
+#[path = "bac/updates.rs"]
+mod bac_updates;
+// bac-hook: dashboard-module
+#[cfg(any(feature = "desktop", test))]
+#[path = "bac/dashboard/mod.rs"] mod bac_dashboard;
+// bac-hook: local-host-module
+#[path = "bac/local_host.rs"] mod bac_local_host;
 
 // The command aliases, json helpers and tauri re-exports are only used by the
 // desktop shell entry (`run`/`app_builder`) and the Tauri-backed headless
@@ -204,6 +217,12 @@ fn app_builder(headless: bool) -> tauri::Builder<tauri::Wry> {
         builder = builder.plugin(tauri_plugin_single_instance::init(
             app_cmd::handle_second_instance,
         ));
+        // bac-hook: dashboard-lifecycle
+        builder = bac_dashboard::desktop::configure(builder);
+    }
+    // bac-hook: update-plugin
+    if bac_updates::WITHHELD_REASON.is_none() {
+        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
     }
     builder
         .menu(app_menu::build)
@@ -211,7 +230,6 @@ fn app_builder(headless: bool) -> tauri::Builder<tauri::Wry> {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .manage(pty_cmd::PtyState::default())
         .manage(notification_cmd::NotificationState::default())
@@ -272,7 +290,8 @@ fn app_builder(headless: bool) -> tauri::Builder<tauri::Wry> {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
+        // bac-hook: dashboard-guard
+        .invoke_handler(bac_dashboard::desktop::guard(tauri::generate_handler![
             settings::settings_load,
             settings::settings_save,
             settings::settings_get_shell_path,
@@ -486,6 +505,10 @@ fn app_builder(headless: bool) -> tauri::Builder<tauri::Wry> {
             claude_usage::agent_usage_snapshot,
             claude_usage::agent_usage_peek,
             agent_cmd::agent_latency_samples,
+            // bac-hook: agent-command-handler
+            bac_agents_cmd::bac_agents,
+            // bac-hook: dashboard-command
+            bac_dashboard::desktop::bac_dashboard,
             worker_buffer_cmd::worker_buffer_init,
             worker_buffer_cmd::worker_buffer_append,
             worker_buffer_cmd::worker_buffer_read_all,
@@ -507,7 +530,7 @@ fn app_builder(headless: bool) -> tauri::Builder<tauri::Wry> {
             remote_tunnel_cmd::remote_tunnel_ensure,
             remote_tunnel_cmd::remote_tunnel_stop,
             remote_tunnel_cmd::remote_tunnel_status,
-        ])
+        ]))
 }
 
 // GUI-free build: serve the RemoteServer on a tauri-free HostContext backed by

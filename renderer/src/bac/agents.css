@@ -1,0 +1,122 @@
+/* What the panel and the settings of the Antigravity and Grok agents add to the styles that
+   every agent panel shares. */
+
+/* The rows of this panel are not copied by a click. */
+.bac-agent-panel .claude-tool-row {
+  cursor: default;
+}
+
+.bac-agent-panel .claude-tool-row-content pre {
+  margin: 0;
+  font: inherit;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.bac-agent-note {
+  margin-left: 8px;
+  font-size: calc(var(--claude-font-size, 13px) - 2px);
+  color: var(--text-secondary);
+}
+
+.bac-agent-notice {
+  font-size: calc(var(--claude-font-size, 13px) - 1px);
+  color: var(--warning-color, #e0a030);
+  padding: 2px 12px 4px;
+}
+
+.bac-agent-notice-bar {
+  margin: 0 12px 4px;
+  padding: 4px 0;
+}
+
+.bac-agent-detail {
+  font-family: 'Cascadia Code', 'SF Mono', Consolas, monospace;
+  font-size: calc(var(--claude-font-size, 13px) - 1px);
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 120px;
+  overflow-y: auto;
+  margin-bottom: 12px;
+}
+
+/* A command to run in a terminal is shown whole. */
+.bac-agent-panel .claude-permission-card.warning .claude-permission-command {
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
+}
+
+.bac-agent-earlier {
+  margin: 0 0 6px var(--claude-timeline-gutter, 32px);
+  font-size: calc(var(--claude-font-size, 13px) - 1px);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.bac-agent-earlier:hover {
+  color: var(--text-primary);
+}
+
+.bac-agent-diff {
+  margin: 4px 0;
+}
+
+.bac-agent-diff-path {
+  font-family: 'Cascadia Code', 'SF Mono', Consolas, monospace;
+  font-size: calc(var(--claude-font-size, 13px) - 2px);
+  color: var(--text-secondary);
+  word-break: break-all;
+}
+
+.bac-agent-card:focus {
+  outline: none;
+}
+
+.bac-agent-settings {
+  margin: 12px 0 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-color);
+}
+
+.bac-agent-settings-name {
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 4px;
+}
+
+.bac-agent-settings textarea {
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm, 4px);
+  padding: 6px 8px;
+  font-family: 'Cascadia Code', 'SF Mono', Consolas, monospace;
+  font-size: 12px;
+  resize: vertical;
+}
+
+.bac-agent-settings-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* The app's settings buttons fill a line each. Here they stand in a row. */
+.bac-agent-settings-actions .settings-btn {
+  width: auto;
+  margin-top: 0;
+}
+
+.bac-agent-settings-actions .settings-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.bac-agent-settings-actions .bac-agent-notice {
+  padding: 0;
+}

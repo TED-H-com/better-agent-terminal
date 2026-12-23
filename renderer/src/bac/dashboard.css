@@ -1,0 +1,69 @@
+.sidebar-footer-buttons:has(.bac-dashboard-button) {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.sidebar-footer-buttons:has(.bac-dashboard-button) .settings-btn {
+  flex: 1 1 auto;
+  width: auto;
+  padding-inline: 2px;
+}
+
+.dialog.bac-dashboard {
+  margin: auto;
+  width: 600px;
+  max-width: calc(100vw - 32px);
+  color: var(--text-primary);
+  font-size: 14px;
+  line-height: 1.5;
+  user-select: text;
+}
+
+.bac-dashboard::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.bac-dashboard-runtime {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--border-color);
+  padding-top: 12px;
+}
+
+.bac-dashboard code {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+}
+
+.bac-dashboard .dialog-actions {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 20px;
+}
+
+.bac-dashboard .dialog-btn {
+  padding-inline: 12px;
+}
+
+.bac-dashboard .bac-dashboard-open {
+  border: 1px solid var(--accent-color);
+}
+
+.bac-dashboard [role="alert"] {
+  border-left: 3px solid var(--danger-color);
+  padding-left: 12px;
+  margin-top: 12px;
+}
+
+.bac-dashboard-share {
+  margin-top: 12px;
+  border-top: 1px solid var(--border-color);
+  padding-top: 8px;
+}
+
+.bac-dashboard-share .dialog-actions {
+  justify-content: flex-start;
+}

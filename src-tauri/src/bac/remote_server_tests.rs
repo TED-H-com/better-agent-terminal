@@ -10,15 +10,20 @@ mod bac_tests {
     }
     impl FakeSidecar {
         fn call(&self, method: &str) -> Value {
+            self.call_with(method, json!({}))
+        }
+        fn call_with(&self, method: &str, params: Value) -> Value {
             self.state
-                .call_with_emit(
-                    &self.config,
-                    None,
-                    method,
-                    json!({}),
-                    Duration::from_secs(5),
-                )
+                .call_with_emit(&self.config, None, method, params, Duration::from_secs(5))
                 .unwrap()
+        }
+        /// From now on `method` answers with `result`.
+        fn answer(&self, method: &str, result: Value) {
+            self.call_with("fixture.answer", json!({"method":method,"result":result}));
+        }
+        /// From now on `method` fails with `message`.
+        fn fail(&self, method: &str, message: &str) {
+            self.call_with("fixture.answer", json!({"method":method,"error":message}));
         }
     }
     impl Drop for FakeSidecar {
@@ -329,6 +334,522 @@ mod bac_tests {
         b.close(None).unwrap();
         reconnect.close(None).unwrap();
     }
+    /// A host whose sidecar is the recording fixture, in a child test process.
+    /// The upstream resolver reads a process-wide environment variable, so the
+    /// override stays out of the parent runner, where unrelated tests run
+    /// concurrently. Returns `None` in the parent after the child has passed.
+    fn fake_sidecar_host(test: &str) -> Option<(TestHost, FakeSidecar)> {
+        if std::env::var_os("BAC_TEST_HANDSHAKE_CHILD").is_none() {
+            let name = format!("{}::{test}", module_path!().split_once("::").unwrap().1);
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", &name, "--test-threads=1"])
+                .env("BAC_TEST_HANDSHAKE_CHILD", "1")
+                .env(
+                    "BAT_SIDECAR_SCRIPT",
+                    concat!(
+                        env!("CARGO_MANIFEST_DIR"),
+                        "/src/bac/remote_server_fake_sidecar.mjs"
+                    ),
+                )
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "child fixture failed: {}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return None;
+        }
+        let host = TestHost::new();
+        let script = host.dir.join("fake-sidecar.mjs");
+        fs::write(&script, include_str!("remote_server_fake_sidecar.mjs")).unwrap();
+        let fake = FakeSidecar {
+            state: host.sidecar.clone(),
+            config: crate::sidecar::SpawnConfig {
+                node_path: crate::sidecar::which_node().unwrap(),
+                script_path: script,
+                data_dir: Some(host.dir.clone()),
+                extra_env: vec![],
+            },
+        };
+        // The bridge installs its event sink when it starts the process.
+        fake.state
+            .call_with_emit(
+                &fake.config,
+                Some(host.ctx.sidecar_emit_sink()),
+                "fixture.reset",
+                json!({}),
+                Duration::from_secs(5),
+            )
+            .unwrap();
+        Some((host, fake))
+    }
+    #[test]
+    fn no_channel_is_turned_into_a_sidecar_method_of_the_bac_namespace() {
+        let Some((host, fake)) =
+            fake_sidecar_host("no_channel_is_turned_into_a_sidecar_method_of_the_bac_namespace")
+        else {
+            return;
+        };
+        let (mut ws, _, _) = connect(&host, true);
+        // The sidecar's own methods are named "bac:<group>.<method>". A channel
+        // that starts with "bac:" is answered here: one that the contract does not
+        // list is unknown, whatever method of the sidecar has that name.
+        let own = json!({"channel":"bac:agents.list","params":{}});
+        assert_eq!(error(invoke(&mut ws, own.clone())), "NOT_OPTED_IN");
+        assert_eq!(hello(&mut ws)["ok"], true);
+        assert_eq!(error(invoke(&mut ws, own)), "UNKNOWN_CHANNEL");
+        assert_eq!(fake.call("fixture.calls"), json!([]));
+        // Every other channel reaches the sidecar under a name without ":".
+        let turned = [
+            ("bacAgents:list", "bacAgents.list"),
+            ("bac-agents:list", "bacAgents.list"),
+            ("bac.agents.list", "bac.agents.list"),
+            ("bac-:agents.list", "bac.agents.list"),
+            ("Bac:agents.list", "Bac.agents.list"),
+            (" bac:agents.list", " bac.agents.list"),
+            ("x:bac:agents.list", "x.bac.agents.list"),
+        ];
+        for (channel, method) in turned {
+            assert_eq!(
+                invoke(&mut ws, json!({"channel":channel,"params":{}})),
+                json!({"method":method,"params":{}}),
+                "{channel}"
+            );
+        }
+        let calls = fake.call("fixture.calls");
+        let calls = calls.as_array().unwrap();
+        assert_eq!(calls.len(), turned.len());
+        assert!(calls
+            .iter()
+            .all(|call| !call["method"].as_str().unwrap().contains(':')));
+        ws.close(None).unwrap();
+    }
+    #[test]
+    fn program_turn_end_survives_repeated_sync_and_reconnect() {
+        let Some((host, fake)) =
+            fake_sidecar_host("program_turn_end_survives_repeated_sync_and_reconnect")
+        else {
+            return;
+        };
+        let (mut ws, _, _) = connect(&host, true);
+        let mut sync = json!({"channel":"claude:sync-session","params":{"sessionId":"program"}});
+        let snapshot = invoke(&mut ws, sync.clone());
+        assert_eq!(snapshot["mode"], "snapshot");
+        sync["params"]["cursor"] = snapshot["cursor"].clone();
+
+        let params = json!({"sessionId":"program","payload":{
+            "reason":"completed","result":"done","sdkSessionId":"conversation",
+            "turnId":"batp-0123456789abcdef0123456789abcdef"
+        }});
+        fake.call_with("fixture.turnEnd", params.clone());
+        loop {
+            let frame = decode_remote_text_frame(&ws.read().unwrap().into_text().unwrap()).unwrap();
+            if frame["type"] == "event" && frame["channel"] == "agent:turn-end" {
+                assert_eq!(frame["params"], params);
+                break;
+            }
+        }
+
+        let read = |socket: &mut Socket| {
+            let delta = invoke(socket, sync.clone());
+            assert_eq!(delta["mode"], "delta");
+            assert_eq!(delta["events"].as_array().unwrap().len(), 1);
+            assert_eq!(delta["events"][0]["channel"], "claude:turn-end");
+            assert_eq!(delta["events"][0]["params"], params);
+        };
+        read(&mut ws);
+        read(&mut ws);
+        ws.close(None).unwrap();
+        let (mut reconnect, _, _) = connect(&host, true);
+        read(&mut reconnect);
+        reconnect.close(None).unwrap();
+    }
+    #[test]
+    fn claude_turns_are_named_by_the_sidecar_for_a_client_that_said_hello() {
+        let Some((host, fake)) =
+            fake_sidecar_host("claude_turns_are_named_by_the_sidecar_for_a_client_that_said_hello")
+        else {
+            return;
+        };
+        // One client of the upstream protocol that never says hello, one that does.
+        let (mut plain, _, _) = connect(&host, true);
+        let (mut ws, _, _) = connect(&host, true);
+        assert_eq!(hello(&mut ws)["value"]["features"]["claudeTurnIds"], true);
+
+        let turn_id = "batp-0123456789abcdef0123456789abcdef";
+        let ask = json!({"channel":"bac:claude-turn",
+            "params":{"sessionId":"claude","clientMessageId":"batc-op_1"}});
+        let ended = json!({"state":"ended","turnId":turn_id,"reason":"completed",
+            "sdkSessionId":"conversation"});
+        let aborted =
+            json!({"state":"ended","turnId":turn_id,"reason":"aborted","sdkSessionId":null});
+        for (answer, value) in [
+            (json!({"state":"unknown"}), json!({"state":"unknown"})),
+            (
+                json!({"state":"open","turnId":turn_id,"clientMessageId":"batc-op_1","owner":1}),
+                json!({"state":"open","turnId":turn_id}),
+            ),
+            (ended.clone(), ended),
+            (aborted.clone(), aborted),
+        ] {
+            fake.answer("bac:claude.turn", answer);
+            assert_eq!(
+                invoke(&mut ws, ask.clone()),
+                json!({"ok":true,"value":value})
+            );
+        }
+        // The sidecar was asked under its own method name, with the same parameters.
+        let asked = json!({"method":"bac:claude.turn",
+            "params":{"sessionId":"claude","clientMessageId":"batc-op_1"}});
+        assert_eq!(
+            fake.call("fixture.calls"),
+            json!([asked, asked, asked, asked])
+        );
+
+        // What does not parse has the error of every channel and does not reach the sidecar.
+        for (params, field) in [
+            (json!({"sessionId":"claude"}), "params.clientMessageId"),
+            (
+                json!({"sessionId":"claude","clientMessageId":""}),
+                "params.clientMessageId",
+            ),
+            (
+                json!({"sessionId":"claude","clientMessageId":"m".repeat(129)}),
+                "params.clientMessageId",
+            ),
+            (
+                json!({"sessionId":"t 1","clientMessageId":"m"}),
+                "params.sessionId",
+            ),
+            (
+                json!({"sessionId":"claude","clientMessageId":"m","turnId":turn_id}),
+                "params",
+            ),
+            (json!([]), "params"),
+        ] {
+            assert_eq!(
+                invoke(
+                    &mut ws,
+                    json!({"channel":"bac:claude-turn","params":params})
+                ),
+                json!({"ok":false,"error":{"code":"INVALID_REQUEST",
+                    "message":"Invalid BAC request","retryable":false,
+                    "details":{"field":field}}}),
+                "{params}"
+            );
+        }
+        assert_eq!(fake.call("fixture.calls").as_array().unwrap().len(), 4);
+        // An answer of another shape is this host's failure; a failure of the sidecar has the
+        // fixed reply of the agent channels.
+        fake.answer(
+            "bac:claude.turn",
+            json!({"state":"open","turnId":"local-1"}),
+        );
+        assert_eq!(error(invoke(&mut ws, ask.clone())), "INTERNAL_ERROR");
+        fake.fail("bac:claude.turn", "sidecar: child exited");
+        assert_eq!(error(invoke(&mut ws, ask.clone())), "AGENT_REQUEST_FAILED");
+
+        // The Claude terminal is what the sidecar sent, for both clients.
+        let params = json!({"sessionId":"claude","payload":{
+            "reason":"completed","result":"done","sdkSessionId":"conversation"
+        }});
+        fake.call_with("fixture.turnEnd", params.clone());
+        let mut seen = Vec::new();
+        for socket in [&mut plain, &mut ws] {
+            loop {
+                let frame =
+                    decode_remote_text_frame(&socket.read().unwrap().into_text().unwrap()).unwrap();
+                if frame["type"] == "event" && frame["channel"] == "agent:turn-end" {
+                    assert_eq!(frame["params"], params);
+                    seen.push(frame);
+                    break;
+                }
+            }
+        }
+        assert_eq!(seen[0], seen[1]);
+        // The client that never said hello cannot ask, and nothing reaches the sidecar for it.
+        let calls = fake.call("fixture.calls").as_array().unwrap().len();
+        assert_eq!(error(invoke(&mut plain, ask)), "NOT_OPTED_IN");
+        assert_eq!(fake.call("fixture.calls").as_array().unwrap().len(), calls);
+        plain.close(None).unwrap();
+        ws.close(None).unwrap();
+    }
+    #[test]
+    fn agent_channels_ask_the_sidecar_and_pass_on_the_named_fields_only() {
+        let Some((host, fake)) =
+            fake_sidecar_host("agent_channels_ask_the_sidecar_and_pass_on_the_named_fields_only")
+        else {
+            return;
+        };
+        let (mut ws, _, _) = connect(&host, true);
+        let list = json!({"channel":"bac:agents","params":{}});
+        assert_eq!(error(invoke(&mut ws, list.clone())), "NOT_OPTED_IN");
+        let negotiated = hello(&mut ws);
+        assert_eq!(negotiated["value"]["features"]["agents"], true);
+        let host_id = negotiated["value"]["hostId"].clone();
+        assert_eq!(fake.call("fixture.calls"), json!([]));
+
+        fake.answer(
+            "bac:agents.list",
+            json!([{"id":"agy","name":"Antigravity","presets":["agy-agent","agy-agent-worktree"],
+                "command":"/home/someone/bin/agy","args":["acp"],"defaultCommand":"agy",
+                "defaultArgs":["acp"],"env":{"API_KEY":"k"},"path":"/home/someone/bin/agy",
+                "available":true,"custom":true,"signIn":"agy login"}]),
+        );
+        assert_eq!(
+            invoke(&mut ws, list.clone()),
+            json!({"ok":true,"value":{"hostId":host_id,"agents":[
+                {"id":"agy","name":"Antigravity","presets":["agy-agent","agy-agent-worktree"],
+                 "available":true,"signIn":"agy login"}]}})
+        );
+
+        fake.answer(
+            "bac:agents.sessions",
+            json!([{"sdkSessionId":"s-1","timestamp":17,"preview":"first","messageCount":0}]),
+        );
+        let sessions =
+            json!({"channel":"bac:agent-sessions","params":{"agentId":"agy","cwd":"/repo"}});
+        assert_eq!(
+            invoke(&mut ws, sessions),
+            json!({"ok":true,"value":{"hostId":host_id,"agentId":"agy","sessions":[
+                {"sdkSessionId":"s-1","timestamp":17,"preview":"first"}]}})
+        );
+
+        // A session that is not running has nothing to choose.
+        fake.answer("bac:agents.controls", Value::Null);
+        let controls = json!({"channel":"bac:agent-controls","params":{"sessionId":"t-1"}});
+        assert_eq!(
+            invoke(&mut ws, controls),
+            json!({"ok":true,"value":{"hostId":host_id,"sessionId":"t-1","controls":null}})
+        );
+
+        fake.answer(
+            "bac:agents.setControl",
+            json!({"agent":{"id":"agy","name":"Antigravity","version":"1.5.9"},"revision":2,
+                "controls":[{"id":"model","kind":"model","name":"Model","description":"",
+                    "value":"m-2","via":"model",
+                    "options":[{"value":"m-2","name":"Two","description":""}]}],
+                "commands":[],"images":false,"cwd":"/home/someone/repo"}),
+        );
+        let set = json!({"channel":"bac:agent-set-control",
+            "params":{"sessionId":"t-1","controlId":"model","value":"m-2"}});
+        assert_eq!(
+            invoke(&mut ws, set.clone()),
+            json!({"ok":true,"value":{"hostId":host_id,"sessionId":"t-1","controls":{
+                "agent":{"id":"agy","name":"Antigravity","version":"1.5.9"},"revision":2,
+                "controls":[{"id":"model","kind":"model","name":"Model","description":"",
+                    "value":"m-2","options":[{"value":"m-2","name":"Two","description":""}]}],
+                "commands":[],"images":false}}})
+        );
+
+        // The sidecar was asked under its own method names, with its own parameter names.
+        let asked = json!([
+            {"method":"bac:agents.list","params":{}},
+            {"method":"bac:agents.sessions","params":{"id":"agy","cwd":"/repo"}},
+            {"method":"bac:agents.controls","params":{"sessionId":"t-1"}},
+            {"method":"bac:agents.setControl","params":{"sessionId":"t-1","id":"model","value":"m-2"}}
+        ]);
+        assert_eq!(fake.call("fixture.calls"), asked);
+
+        // What does not parse is refused before the sidecar is asked.
+        for refused in [
+            json!({"channel":"bac:agents","params":{"agentId":"agy"}}),
+            json!({"channel":"bac:agent-sessions","params":{"agentId":"agy"}}),
+            json!({"channel":"bac:agent-controls","params":{"sessionId":"t 1"}}),
+            json!({"channel":"bac:agent-set-control","params":{"sessionId":"t-1","controlId":"model"}}),
+            json!({"channel":"bac:agents","params":{},"args":[]}),
+        ] {
+            assert_eq!(
+                error(invoke(&mut ws, refused.clone())),
+                "INVALID_REQUEST",
+                "{refused}"
+            );
+        }
+        assert_eq!(fake.call("fixture.calls"), asked);
+
+        // A failure of the sidecar has one fixed reply, without what the sidecar said.
+        fake.fail(
+            "bac:agents.setControl",
+            "spawn /home/someone/bin/agy ENOENT",
+        );
+        let failed = invoke(&mut ws, set);
+        assert_eq!(
+            failed,
+            json!({"ok":false,"error":{"code":"AGENT_REQUEST_FAILED",
+                "message":"The host could not do this for the agent","retryable":false,
+                "details":{}}})
+        );
+        // An answer of another shape is this host's failure.
+        fake.answer("bac:agents.list", json!({"agents":[]}));
+        assert_eq!(error(invoke(&mut ws, list.clone())), "INTERNAL_ERROR");
+
+        // A connection of the older protocol cannot say hello, so it gets no agents.
+        let (mut v1, _, _) = connect(&host, false);
+        assert_eq!(error(invoke(&mut v1, list.clone())), "NOT_OPTED_IN");
+        assert_eq!(
+            error(invoke(
+                &mut v1,
+                json!({"channel":"bac:hello","params":{"protocol":"bac/1","minor":0}})
+            )),
+            "UNSUPPORTED_VERSION"
+        );
+        assert_eq!(error(invoke(&mut v1, list)), "NOT_OPTED_IN");
+        assert_eq!(fake.call("fixture.calls").as_array().unwrap().len(), 6);
+        v1.close(None).unwrap();
+        ws.close(None).unwrap();
+    }
+    #[test]
+    fn a_window_of_the_app_asks_its_host_over_the_apps_own_connection() {
+        let Some((host, fake)) =
+            fake_sidecar_host("a_window_of_the_app_asks_its_host_over_the_apps_own_connection")
+        else {
+            return;
+        };
+        // The app that shows the window is a second host, with its own data folder.
+        let app = TestHost::new();
+        let client = crate::remote_client::RustRemoteClientState::default();
+        let connect = || {
+            client
+                .connect(
+                    app.ctx.clone(),
+                    "127.0.0.1".into(),
+                    host.info["port"].as_u64().unwrap() as u16,
+                    host.info["token"].as_str().unwrap().into(),
+                    host.info["fingerprint"].as_str().unwrap().into(),
+                    Some("agents".into()),
+                    Some("window".into()),
+                )
+                .unwrap()
+        };
+        let ask = |op: &str, params: Value| {
+            crate::bac_agents_cmd::ask_host(&client, "window", op, params.as_object().unwrap())
+                .map_err(|error| error.message)
+        };
+        // Before the window is connected nothing is offered, and nothing is sent.
+        assert_eq!(ask("list", json!({})), Ok(Value::Null));
+        assert_eq!(connect()["capabilities"]["bac"]["protocol"], "bac/1");
+
+        fake.answer(
+            "bac:agents.list",
+            json!([{"id":"agy","name":"Antigravity","presets":["agy-agent","agy-agent-worktree"],
+                "command":"/home/someone/bin/agy","args":["acp"],"defaultCommand":"agy",
+                "defaultArgs":["acp"],"env":{"API_KEY":"k"},"path":"/home/someone/bin/agy",
+                "available":true,"custom":true,"signIn":"agy login"}]),
+        );
+        // The first request of the connection is refused until the app has said hello, which
+        // it does by itself. Its client leaves "args" out of these frames: a frame with it
+        // is refused, and so would the hello be.
+        let offered = json!([{"id":"agy","name":"Antigravity",
+            "presets":["agy-agent","agy-agent-worktree"],"available":true,"signIn":"agy login",
+            "remote":true}]);
+        assert_eq!(ask("list", json!({})), Ok(offered.clone()));
+
+        fake.answer(
+            "bac:agents.sessions",
+            json!([{"sdkSessionId":"s-1","timestamp":17,"preview":"first","messageCount":0}]),
+        );
+        assert_eq!(
+            ask("sessions", json!({"id":"agy","cwd":"/repo"})),
+            Ok(json!([{"sdkSessionId":"s-1","timestamp":17,"preview":"first"}]))
+        );
+        fake.answer("bac:agents.controls", Value::Null);
+        assert_eq!(ask("controls", json!({"sessionId":"t-1"})), Ok(Value::Null));
+        let controls = json!({"agent":{"id":"agy","name":"Antigravity","version":"1.5.9"},
+            "revision":2,"controls":[{"id":"model","kind":"model","name":"Model",
+                "description":"","value":"m-2",
+                "options":[{"value":"m-2","name":"Two","description":""}]}],
+            "commands":[],"images":false});
+        fake.answer("bac:agents.setControl", controls.clone());
+        let set = json!({"sessionId":"t-1","id":"model","value":"m-2"});
+        assert_eq!(ask("setControl", set.clone()), Ok(controls));
+
+        // How an agent is started is set on its own host, so that is not sent at all.
+        let asked = json!([
+            {"method":"bac:agents.list","params":{}},
+            {"method":"bac:agents.sessions","params":{"id":"agy","cwd":"/repo"}},
+            {"method":"bac:agents.controls","params":{"sessionId":"t-1"}},
+            {"method":"bac:agents.setControl","params":{"sessionId":"t-1","id":"model","value":"m-2"}}
+        ]);
+        assert_eq!(
+            ask("configure", json!({"id":"agy","settings":{"command":"x"}})),
+            Err("An agent of a remote host is set up on that host.".into())
+        );
+        assert_eq!(fake.call("fixture.calls"), asked);
+        // What the host could not do is said in the host's words, without the sidecar's.
+        fake.fail(
+            "bac:agents.setControl",
+            "spawn /home/someone/bin/agy ENOENT",
+        );
+        assert_eq!(
+            ask("setControl", set),
+            Err("The host could not do this for the agent".into())
+        );
+
+        // A session of such an agent is started as every agent's session is: the host hands
+        // the start to its sidecar with the session type the window asked for.
+        let options = json!({"cwd":"/repo","agentPreset":"agy-agent","permissionMode":"default"});
+        let started = client
+            .invoke(
+                "window",
+                "claude:start-session",
+                vec![json!("t-agy"), options.clone()],
+                Duration::from_secs(20),
+            )
+            .unwrap();
+        let start = json!({"method":"claude.startSession",
+            "params":{"sessionId":"t-agy","options":options}});
+        assert_eq!(started, start);
+        let calls = fake.call("fixture.calls");
+        assert_eq!(calls.as_array().unwrap().last(), Some(&start));
+
+        // A new connection has not said hello: the app says it again and gets its answer.
+        assert!(client.disconnect("window"));
+        assert_eq!(ask("list", json!({})), Ok(Value::Null));
+        connect();
+        assert_eq!(ask("list", json!({})), Ok(offered));
+    }
+    /// The runtime of the agents says what happens in a session with events. A host sends an
+    /// event to a remote client, and that client hands it to its windows, only when the
+    /// protocol names it; any other event would be lost without a word.
+    #[test]
+    fn every_event_of_the_agent_runtime_reaches_the_windows_of_a_remote_host() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../node-sidecar/src/bac");
+        let mut events = std::collections::BTreeSet::new();
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().and_then(|extension| extension.to_str()) != Some("mjs") {
+                continue;
+            }
+            let source = std::fs::read_to_string(&path).unwrap();
+            // The names are read where they are written as 'claude:name'. Written in any other
+            // way, a name would not be read here.
+            assert_eq!(
+                source.matches("claude:").count(),
+                source.matches("'claude:").count(),
+                "{} names an event in another way than 'claude:name'",
+                path.display()
+            );
+            for rest in source.split("'claude:").skip(1) {
+                let name = rest.split('\'').next().unwrap();
+                events.insert(format!("claude:{name}"));
+            }
+        }
+        for sent in [
+            "claude:message",
+            "claude:stream",
+            "claude:turn-end",
+            "claude:commands",
+        ] {
+            assert!(events.contains(sent), "{sent} is not among {events:?}");
+        }
+        let lost: Vec<_> = events
+            .iter()
+            .filter(|event| !crate::remote_core::is_proxied_remote_event(event))
+            .collect();
+        assert!(lost.is_empty(), "a remote window never hears of {lost:?}");
+    }
     #[test]
     fn ws_add_terminal_appends_to_the_saved_profile_and_notifies_remote_clients() {
         let host = TestHost::new();
@@ -503,7 +1024,8 @@ mod bac_tests {
         assert_eq!(
             first["value"]["features"],
             json!({
-                "workspaceRead":true,"workspaceAddTerminal":true,"sessionLocate":true,"gitObserve":false
+                "workspaceRead":true,"workspaceAddTerminal":true,"sessionLocate":true,"gitObserve":false,
+                "agents":true,"agentTurnIds":true,"claudeTurnIds":true
             })
         );
         assert_eq!(
@@ -1241,5 +1763,194 @@ mod bac_tests {
         assert_eq!(locate_valid["value"]["disposition"], "located");
 
         ws.close(None).unwrap();
+    }
+}
+
+// The connection shared with the Connector on this computer, against a real server.
+mod local_host_sharing {
+    use super::*;
+    use crate::bac_local_host::{publish, state, Sharing};
+    use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+    use rustls::pki_types::{ServerName, UnixTime};
+    use rustls::{ClientConfig, ClientConnection, DigitallySignedStruct, SignatureScheme};
+
+    // Accepts any certificate during the handshake; the client compares the
+    // certificate with the descriptor's pin before it sends anything.
+    #[derive(Debug)]
+    struct PinnedLater;
+
+    impl ServerCertVerifier for PinnedLater {
+        fn verify_server_cert(
+            &self,
+            _: &CertificateDer<'_>,
+            _: &[CertificateDer<'_>],
+            _: &ServerName<'_>,
+            _: &[u8],
+            _: UnixTime,
+        ) -> Result<ServerCertVerified, rustls::Error> {
+            Ok(ServerCertVerified::assertion())
+        }
+        fn verify_tls12_signature(
+            &self,
+            _: &[u8],
+            _: &CertificateDer<'_>,
+            _: &DigitallySignedStruct,
+        ) -> Result<HandshakeSignatureValid, rustls::Error> {
+            Ok(HandshakeSignatureValid::assertion())
+        }
+        fn verify_tls13_signature(
+            &self,
+            _: &[u8],
+            _: &CertificateDer<'_>,
+            _: &DigitallySignedStruct,
+        ) -> Result<HandshakeSignatureValid, rustls::Error> {
+            Ok(HandshakeSignatureValid::assertion())
+        }
+        fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+            rustls::crypto::ring::default_provider()
+                .signature_verification_algorithms
+                .supported_schemes()
+        }
+    }
+
+    fn shared(host: &TestHost, name: &str) -> Vec<u8> {
+        fs::read(host.dir.join("bac").join(name)).unwrap()
+    }
+
+    fn shared_port(host: &TestHost) -> u16 {
+        let descriptor: Value = serde_json::from_slice(&shared(host, "local-host.json")).unwrap();
+        descriptor["url"]
+            .as_str()
+            .unwrap()
+            .strip_prefix("wss://127.0.0.1:")
+            .unwrap()
+            .parse()
+            .unwrap()
+    }
+
+    /// A client that knows only the two files: the address and the pin from the
+    /// descriptor, the token from the token file unless `token` replaces it.
+    /// Returns the server's answer to the authentication.
+    fn connect_shared(host: &TestHost, token: Option<&str>) -> Value {
+        let descriptor: Value = serde_json::from_slice(&shared(host, "local-host.json")).unwrap();
+        let url = descriptor["url"].as_str().unwrap().to_owned();
+        let port = shared_port(host);
+        let token = match token {
+            Some(token) => token.to_owned(),
+            None => String::from_utf8(shared(host, "local-host.token")).unwrap(),
+        };
+        let config = ClientConfig::builder()
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(PinnedLater))
+            .with_no_client_auth();
+        let mut tcp = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        tcp.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        tcp.set_write_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut tls =
+            ClientConnection::new(Arc::new(config), ServerName::try_from("127.0.0.1").unwrap())
+                .unwrap();
+        while tls.is_handshaking() {
+            tls.complete_io(&mut tcp).unwrap();
+        }
+        let received = tls.peer_certificates().unwrap()[0].as_ref().to_vec();
+        let pin: String = Sha256::digest(&received)
+            .iter()
+            .map(|b| format!("{b:02X}"))
+            .collect();
+        assert_eq!(
+            descriptor["fingerprint"], pin,
+            "the pin matches the certificate"
+        );
+        let mut ws = tungstenite::client(format!("{url}/"), StreamOwned::new(tls, tcp))
+            .unwrap()
+            .0;
+        let auth = json!({"type":"auth","id":"auth","token":token,"protocol":"bat-remote/v2"});
+        ws.send(Message::Text(auth.to_string().into())).unwrap();
+        loop {
+            let text = ws.read().unwrap().into_text().unwrap().to_string();
+            let value = decode_remote_text_frame(&text).unwrap();
+            if value["type"] == "auth-result" {
+                return value;
+            }
+        }
+    }
+
+    fn free_port_other_than(port: u16) -> u16 {
+        loop {
+            let free = TcpListener::bind(("127.0.0.1", 0))
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port();
+            if free != port {
+                return free;
+            }
+        }
+    }
+
+    #[test]
+    fn a_client_that_knows_only_the_shared_files_is_accepted() {
+        let host = TestHost::new();
+        assert!(!host.dir.join("bac").exists(), "a start creates nothing");
+        let shared_state = publish(&host.dir, || host.server.connection_info());
+        assert_eq!(shared_state, Sharing::Shared);
+        assert_eq!(
+            shared_port(&host),
+            host.info["port"].as_u64().unwrap() as u16
+        );
+        let answer = connect_shared(&host, None);
+        assert_eq!(answer["result"], true, "{answer}");
+    }
+
+    #[test]
+    fn after_a_rotation_only_the_token_files_new_content_is_accepted() {
+        let host = TestHost::new();
+        host.server.rotate_token(&host.ctx).unwrap();
+        assert!(!host.dir.join("bac").exists(), "a rotation creates nothing");
+        assert_eq!(
+            publish(&host.dir, || host.server.connection_info()),
+            Sharing::Shared
+        );
+        let old = String::from_utf8(shared(&host, "local-host.token")).unwrap();
+        let descriptor = shared(&host, "local-host.json");
+        host.server.rotate_token(&host.ctx).unwrap();
+        let new = String::from_utf8(shared(&host, "local-host.token")).unwrap();
+        // Compared without printing either token.
+        assert!(new != old, "the token file changed");
+        assert!(new == host.server.connection_info().unwrap().token);
+        assert_eq!(shared(&host, "local-host.json"), descriptor);
+        assert_eq!(connect_shared(&host, Some(&old))["error"], "Invalid token");
+        let answer = connect_shared(&host, None);
+        assert_eq!(answer["result"], true, "{answer}");
+    }
+
+    #[test]
+    fn a_start_on_another_port_rewrites_the_descriptor() {
+        let host = TestHost::new();
+        assert_eq!(
+            publish(&host.dir, || host.server.connection_info()),
+            Sharing::Shared
+        );
+        let before = shared_port(&host);
+        assert!(host.server.stop());
+        assert_eq!(state(&host.dir, None), Sharing::ServerStopped);
+        let port = free_port_other_than(before);
+        host.server
+            .start(
+                host.ctx.clone(),
+                host.sidecar.clone(),
+                Some(json!({"port":port,"bindInterface":"localhost"})),
+            )
+            .unwrap();
+        assert_eq!(shared_port(&host), port);
+        let info = host.server.connection_info();
+        assert_eq!(state(&host.dir, info.as_ref()), Sharing::Shared);
+        let answer = connect_shared(&host, None);
+        assert_eq!(answer["result"], true, "{answer}");
+        // Stopping the sharing leaves the server running.
+        assert_eq!(crate::bac_local_host::remove(&host.dir), Sharing::Off);
+        assert!(host.server.connection_info().is_some());
+        assert!(!host.dir.join("bac/local-host.json").exists());
+        assert!(!host.dir.join("bac/local-host.token").exists());
     }
 }

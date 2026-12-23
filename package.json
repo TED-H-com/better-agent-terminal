@@ -164,7 +164,7 @@
     "dompurify": "^3.4.17",
     "esbuild": "^0.28.2",
     "highlight.js": "^11.11.1",
-    "i18next": "^25.8.18",
+    "i18next": "^26.3.4",
     "marked": "^17.0.5",
     "mermaid": "^11.17.2",
     "png-to-ico": "^3.0.1",

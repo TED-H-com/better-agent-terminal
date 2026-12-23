@@ -21,6 +21,8 @@ import {
 } from '../utils/remote-auth'
 import { touchBoundedLru } from '../utils/bounded-lru'
 import { shouldKeepTerminalPanelMounted } from '../utils/workspace-mounts'
+import { isBacAgentPreset } from '../bac/agent-presets'
+import { restartBacAgentTerminal, stopBacAgentTerminal, withOfferedAgentPresets } from '../bac/agents'
 
 // Lazy load heavy components (xterm.js, Claude SDK, etc.)
 const MainPanel = lazy(() => import('./MainPanel').then(m => ({ default: m.MainPanel })))
@@ -183,6 +185,8 @@ function isPtyAlreadyExistsError(error: unknown): boolean {
 }
 
 async function createWorkspacePty(options: CreatePtyOptions, context: string): Promise<boolean> {
+  // bac-hook: agent-no-pty
+  if (isBacAgentPreset(options.agentPreset)) return false
   try {
     await host.pty.create(options)
     workspaceStore.setTerminalRuntimeError(options.id, undefined)
@@ -388,6 +392,8 @@ export const WorkspaceView = memo(function WorkspaceView({ workspace, terminals,
     let cancelled = false
     const listSupportedSessionTypes = host.agent.getSupportedSessionTypes || host.agent.listPresets
     listSupportedSessionTypes()
+      // bac-hook: agent-offered-presets
+      .then(withOfferedAgentPresets)
       .then(ids => { if (!cancelled) setSupportedPresetIds(ids) })
       .catch(() => { if (!cancelled) setSupportedPresetIds(null) })
     return () => { cancelled = true }
@@ -1103,6 +1109,8 @@ export const WorkspaceView = memo(function WorkspaceView({ workspace, terminals,
   const handleConfirmClose = useCallback((cleanWorktree = false) => {
     if (showCloseConfirm) {
       const terminal = terminals.find(t => t.id === showCloseConfirm)
+      // bac-hook: agent-close
+      stopBacAgentTerminal(terminal)
       if (terminal?.agentPreset === 'claude-code' || terminal?.agentPreset === 'claude-code-v2' || terminal?.agentPreset === 'claude-code-worktree' || terminal?.agentPreset === 'codex-agent' || terminal?.agentPreset === 'codex-agent-worktree') {
         host.claude.stopSession(showCloseConfirm)
         if (cleanWorktree && terminal?.agentPreset === 'claude-code-worktree') {
@@ -1128,6 +1136,8 @@ export const WorkspaceView = memo(function WorkspaceView({ workspace, terminals,
     if (!terminal) return
     workspaceStore.setTerminalRuntimeError(id, undefined)
     try {
+      // bac-hook: agent-restart
+      if (restartBacAgentTerminal(terminal)) return
       if (terminal.agentPreset === 'claude-code' || terminal.agentPreset === 'claude-code-v2' || terminal.agentPreset === 'claude-code-worktree' || terminal.agentPreset === 'codex-agent' || terminal.agentPreset === 'codex-agent-worktree') {
         // Stop and restart Claude session
         await host.claude.stopSession(id)
