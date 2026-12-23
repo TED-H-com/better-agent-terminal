@@ -496,7 +496,7 @@
         "node-sidecar/pnpm-lock.yaml",
         "pnpm-lock.yaml"
       ],
-      "minimum": "4.13.11",
+      "minimum": "4.13.26",
       "status": "enforced",
       "advisories": [
         {
@@ -639,6 +639,18 @@
           "firstPatched": "4.12.21",
           "seedStates": [
             "fixed"
+          ]
+        },
+        {
+          "id": "GHSA-fchq-xxfc-3c5m",
+          "severity": "low",
+          "alerts": [
+            161,
+            162
+          ],
+          "firstPatched": "4.13.26",
+          "seedStates": [
+            "open"
           ]
         },
         {
