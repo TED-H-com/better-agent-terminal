@@ -1,7 +1,7 @@
 //! Real WebKitGTK webviews built by wry, with wry's own page message handler.
 use super::{
     desktop::remove_channel,
-    window::{leave, Navigation},
+    window::{follow, leave, Navigation},
 };
 use gtk::prelude::*;
 use std::{
@@ -116,6 +116,7 @@ fn a_page_reaches_native_code_only_while_its_channel_exists() {
 const LINKS: &str = "<!doctype html><title></title>\
 <a id=out href='https://example.com/pull/1?tab=files' target=_blank>out</a>\
 <a id=own href='/dashboard/other' target=_blank>own</a>\
+<a id=plain href='https://example.com/docs/setup'>plain</a>\
 <script>document.title = 'ran';</script>";
 
 #[test]
@@ -129,16 +130,26 @@ fn a_link_that_leaves_the_dashboard_goes_to_the_opener_and_opens_no_window() {
     let page = serve(LINKS);
     let port = Url::parse(&page).unwrap().port().unwrap();
     // The state after sign-in, with this server as the central.
-    let navigation = Mutex::new(Navigation::Dashboard(port));
+    let navigation = Rc::new(Mutex::new(Navigation::Dashboard(port)));
     let opened = Rc::new(RefCell::new(Vec::<String>::new()));
     let requests = Rc::new(RefCell::new(0));
-    let (record, count) = (opened.clone(), requests.clone());
+    let navigations = Rc::new(RefCell::new(Vec::<String>::new()));
+    let (record, count, state) = (opened.clone(), requests.clone(), navigation.clone());
+    let (followed, asked) = (opened.clone(), navigations.clone());
+    let dashboard = format!("{page}dashboard/");
     let view = WebViewBuilder::new()
-        .with_url(format!("{page}dashboard/"))
+        .with_url(&dashboard)
         .with_new_window_req_handler(move |url, _| {
             *count.borrow_mut() += 1;
-            leave(&navigation, &url, |url| record.borrow_mut().push(url));
+            leave(&state, &url, |url| record.borrow_mut().push(url));
             wry::NewWindowResponse::Deny
+        })
+        .with_navigation_handler(move |url| {
+            asked.borrow_mut().push(url.clone());
+            let Ok(url) = Url::parse(&url) else {
+                return false;
+            };
+            follow(&navigation, &url, |url| followed.borrow_mut().push(url))
         })
         .build_gtk(&container)
         .unwrap();
@@ -162,5 +173,29 @@ fn a_link_that_leaves_the_dashboard_goes_to_the_opener_and_opens_no_window() {
     assert!(pump(LOAD, || *requests.borrow() == 2), "no second request");
     pump(QUIET, || false);
     assert_eq!(opened.borrow().len(), 1, "the central's own page left");
+    assert_eq!(gtk::Window::list_toplevels().len(), windows);
+
+    // A plain link asks the window itself to navigate.
+    let asked = navigations.borrow().len();
+    view.evaluate_script("document.getElementById('plain').click()")
+        .unwrap();
+    assert!(
+        pump(LOAD, || navigations.borrow().len() > asked),
+        "no navigation request"
+    );
+    pump(QUIET, || false);
+    assert_eq!(
+        opened.borrow().as_slice(),
+        [
+            "https://example.com/pull/1?tab=files",
+            "https://example.com/docs/setup"
+        ]
+    );
+    assert_eq!(
+        view.url().unwrap(),
+        dashboard,
+        "the window left the Dashboard"
+    );
+    assert!(ran(), "the Dashboard page was replaced");
     assert_eq!(gtk::Window::list_toplevels().len(), windows);
 }

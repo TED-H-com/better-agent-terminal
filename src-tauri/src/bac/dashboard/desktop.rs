@@ -7,7 +7,7 @@
 use super::{
     download::{Done, Downloads, Request as Download},
     request, reserved,
-    window::{blocked, last_window, leave, Navigation},
+    window::{blocked, follow, last_window, leave, Navigation},
     Controller, Reply, Windows,
 };
 use std::{
@@ -137,7 +137,7 @@ fn builder<'a>(
 ) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
     let navigation = Arc::new(Mutex::new(Navigation::File(file.clone())));
     let (state, saving) = (navigation.clone(), navigation.clone());
-    let opener = app.clone();
+    let (opener, follower) = (app.clone(), app.clone());
     let staging = crate::app_data::app_data_dir_opt(app)
         .map(|data| data.join("bac").join("dashboard-downloads"));
     let downloads = Downloads::new(staging);
@@ -147,7 +147,14 @@ fn builder<'a>(
         .min_inner_size(800., 600.)
         .incognito(true)
         .visible(false)
-        .on_navigation(move |url| navigation.lock().is_ok_and(|mut nav| nav.allow(url)))
+        .on_navigation(move |url| {
+            // The window stays at the Dashboard; a page on another site goes
+            // to the system's default handler.
+            follow(&navigation, url, |url| {
+                let open = crate::commands::shell::shell_open_external(follower.clone(), url);
+                crate::async_rt::spawn(open);
+            })
+        })
         .on_new_window(move |url, _| {
             // A page on another site goes to the system's default handler,
             // the way the app opens other links.

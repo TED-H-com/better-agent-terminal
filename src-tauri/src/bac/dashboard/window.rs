@@ -166,6 +166,26 @@ fn at_central(url: &Url, port: u16) -> bool {
     url.origin().ascii_serialization() == format!("http://127.0.0.1:{port}")
 }
 
+/// A request of the window itself to navigate. Whether it is allowed follows
+/// [`Navigation::allow`]; a refused address that may leave the Dashboard is
+/// handed to `open` once, and the window stays where it is.
+pub(super) fn follow(navigation: &Mutex<Navigation>, url: &Url, open: impl FnOnce(String)) -> bool {
+    let (allowed, target) = match navigation.lock() {
+        Ok(mut nav) => {
+            let allowed = nav.allow(url);
+            (
+                allowed,
+                (!allowed).then(|| nav.external(url.as_str())).flatten(),
+            )
+        }
+        Err(_) => (false, None),
+    };
+    if let Some(url) = target {
+        open(url.into());
+    }
+    allowed
+}
+
 /// A page's request for a new window. It never gets one; an address that may
 /// leave the Dashboard is handed to `open` once.
 pub(super) fn leave(navigation: &Mutex<Navigation>, address: &str, open: impl FnOnce(String)) {

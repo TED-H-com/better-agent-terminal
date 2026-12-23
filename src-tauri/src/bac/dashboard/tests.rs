@@ -300,6 +300,77 @@ fn nothing_leaves_the_window_before_sign_in_has_finished() {
     assert!(nav.external(page).is_some());
 }
 
+#[test]
+fn a_plain_link_to_another_site_stays_refused_and_reaches_the_opener_once() {
+    let nav = std::sync::Mutex::new(signed_in());
+    let opened = RefCell::new(Vec::new());
+    let follow = |address: &str| {
+        let url = Url::parse(address).unwrap();
+        window::follow(&nav, &url, |url| opened.borrow_mut().push(url))
+    };
+    let over = format!("https://example.com/{}", "a".repeat(2048));
+    // The central's own Dashboard is a normal navigation.
+    assert!(follow("http://127.0.0.1:31337/dashboard/"));
+    assert!(follow("http://127.0.0.1:31337/dashboard/?view=work"));
+    assert!(follow(
+        "blob:http://127.0.0.1:31337/0b6f0f3c-0000-4000-8000-000000000000"
+    ));
+    for address in [
+        "https://example.com/docs/setup",
+        "HTTPS://Example.COM/agents#top",
+        "http://127.0.0.1:8080/",
+        "http://127.0.0.1:31337/other",
+        "http://127.0.0.1:31337/api/v1/browser-handoff",
+        "https://127.0.0.1:31337/dashboard/",
+        "file:///etc/passwd",
+        "javascript:alert(1)",
+        "data:text/html,hello",
+        "blob:https://example.com/0b6f0f3c-0000-4000-8000-000000000000",
+        "about:blank",
+        "mailto:someone@example.com",
+        "https://user:secret@example.com/",
+        &over,
+    ] {
+        assert!(!follow(address), "{address}");
+    }
+    assert_eq!(
+        opened.borrow().as_slice(),
+        [
+            "https://example.com/docs/setup",
+            "https://example.com/agents#top",
+            "http://127.0.0.1:8080/",
+            "https://127.0.0.1:31337/dashboard/",
+        ]
+    );
+    // The window is still at the Dashboard.
+    assert!(follow("http://127.0.0.1:31337/dashboard/"));
+    assert_eq!(opened.borrow().len(), 4);
+}
+
+#[test]
+fn a_plain_link_before_sign_in_has_finished_opens_nothing() {
+    let root = tempfile::tempdir().unwrap();
+    let file = Url::from_file_path(root.path().join("entry.html")).unwrap();
+    let handoff = Url::parse("http://127.0.0.1:31337/api/v1/browser-handoff").unwrap();
+    let page = Url::parse("https://example.com/docs/setup").unwrap();
+    let nav = std::sync::Mutex::new(Navigation::File(file.clone()));
+    let opened = RefCell::new(Vec::new());
+    let follow = |url: &Url| window::follow(&nav, url, |url| opened.borrow_mut().push(url));
+    assert!(!follow(&page));
+    assert!(
+        follow(&file),
+        "the refused link did not advance the sign-in"
+    );
+    assert!(!follow(&page));
+    assert!(opened.borrow().is_empty());
+    assert!(follow(&handoff));
+    assert!(!follow(&page));
+    assert_eq!(
+        opened.borrow().as_slice(),
+        ["https://example.com/docs/setup"]
+    );
+}
+
 #[derive(Default)]
 struct Views {
     pick: RefCell<Option<PathBuf>>,

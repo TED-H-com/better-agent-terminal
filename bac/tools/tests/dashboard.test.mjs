@@ -44,6 +44,7 @@ test('the private window gives popups no window, saves only its own downloads an
   const source = compact(read('src-tauri/src/bac/dashboard/desktop.rs'))
   for (const required of [
     'WebviewUrl::External(file)', '.incognito(true)', '.visible(false)', '.on_navigation(',
+    'follow(&navigation, url, |url| {', 'crate::commands::shell::shell_open_external(follower.clone(), url)',
     '.on_new_window(move |url, _| {', 'leave(&state, url.as_str(), |url| {',
     'crate::commands::shell::shell_open_external(opener.clone(), url)', 'NewWindowResponse::Deny })',
     '.on_download(move |view, event| match event {',
