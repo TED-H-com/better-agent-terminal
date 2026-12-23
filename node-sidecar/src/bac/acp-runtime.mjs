@@ -30,6 +30,10 @@ const listings = new Set() // connections that only list sessions
 // The processes that are ending, by the conversation they had. A process that is to load a
 // conversation waits for them, so that two never have the same conversation open.
 const leaving = new Map()
+// The newest start of a session that has not finished, by session id. A start waits for the one
+// before it and then finds the session as that one left it, so that starts that arrive together,
+// as from two clients, are answered one after the other. A stop never waits for them.
+const starting = new Map()
 
 const timeouts = { initialize: 30_000, session: 120_000, cancelGrace: 5_000 }
 export function __setAcpTimeoutsForTests(patch) {
@@ -791,66 +795,78 @@ export function release(sessionId) {
 }
 
 async function begin(sessionId, options, loadId) {
-  const agent = agentForPreset(options.agentPreset) ?? records.get(sessionId)?.agent ?? remembered.get(sessionId)?.agent
-  if (!agent) throw new Error('claude.startSession: this session does not belong to an agent that is run here')
-  const existing = records.get(sessionId)
-  if (existing && existing.agent === agent && options.cwd === givenOptions(existing).cwd
-      && (!loadId || existing.sdkSessionId === loadId)) {
-    // Starting a session that is there is a client looking at it again, not a new conversation.
-    if (typeof options.permissionMode === 'string') existing.permissionMode = options.permissionMode
-    try {
-      await ensureConnected(existing)
-    } catch (error) {
-      return failed(error)
+  // A start goes on once the earlier start of the session has finished, whatever that one answered;
+  // without one it goes on in the same turn of the event loop.
+  const earlier = starting.get(sessionId)
+  let finished
+  const current = new Promise((resolve) => { finished = resolve })
+  starting.set(sessionId, current)
+  try {
+    if (earlier) await earlier
+    const agent = agentForPreset(options.agentPreset) ?? records.get(sessionId)?.agent ?? remembered.get(sessionId)?.agent
+    if (!agent) throw new Error('claude.startSession: this session does not belong to an agent that is run here')
+    const existing = records.get(sessionId)
+    if (existing && existing.agent === agent && options.cwd === givenOptions(existing).cwd
+        && (!loadId || existing.sdkSessionId === loadId)) {
+      // Starting a session that is there is a client looking at it again, not a new conversation.
+      if (typeof options.permissionMode === 'string') existing.permissionMode = options.permissionMode
+      try {
+        await ensureConnected(existing)
+      } catch (error) {
+        return failed(error)
+      }
+      const items = loadId && existing.streaming !== true ? historyOf(existing) : null
+      if (items) sendEvent('claude:history', { sessionId, items })
+      return {
+        ok: true,
+        sessionId,
+        sdkSessionId: existing.sdkSessionId,
+        alreadyLive: true,
+        ...(items ? { found: true, itemCount: items.length, items, hasMore: false } : {}),
+      }
     }
-    const items = loadId && existing.streaming !== true ? historyOf(existing) : null
+    if (existing) forget(existing)
+    const record = newRecord(sessionId, agent, options)
+    // The answer to permission prompts stays what it last was for this session unless the client
+    // names one. Nothing remembered means every prompt is asked: unlike the Claude sessions, a
+    // conversation that is continued does not start out allowing everything.
+    const before = remembered.get(sessionId)
+    if (typeof options.permissionMode !== 'string' && before?.agent === agent) record.permissionMode = before.permissionMode
+    try {
+      applyWorktree(record)
+      records.set(sessionId, record)
+      remembered.delete(sessionId)
+      await openSession(record, loadId)
+      // A model the agent does not offer fails the start: a session must not run on another model
+      // than the one that was asked for.
+      const wanted = typeof options.model === 'string' && options.model ? options.model : null
+      const model = record.controls.find((control) => control.kind === 'model')
+      if (wanted && wanted !== model?.value) {
+        if (!model) throw new SessionFailure('model_not_offered', `${agent.name} does not offer a choice of model.`)
+        await chooseControl(record, model, wanted)
+      }
+    } catch (error) {
+      if (records.get(sessionId) === record) {
+        closeConnection(record)
+        records.delete(sessionId)
+      }
+      return failed(asFailure(record, error))
+    }
+    const stale = Boolean(loadId) && record.sdkSessionId !== loadId
+    const items = loadId && !stale ? historyOf(record) : null
     if (items) sendEvent('claude:history', { sessionId, items })
+    if (record.commands.length) sendEvent('claude:commands', { sessionId, commands: record.commands })
+    emitStatus(record)
     return {
       ok: true,
       sessionId,
-      sdkSessionId: existing.sdkSessionId,
-      alreadyLive: true,
+      sdkSessionId: record.sdkSessionId,
+      ...(stale ? { stale: true, requestedSdkSessionId: loadId } : {}),
       ...(items ? { found: true, itemCount: items.length, items, hasMore: false } : {}),
     }
-  }
-  if (existing) forget(existing)
-  const record = newRecord(sessionId, agent, options)
-  // The answer to permission prompts stays what it last was for this session unless the client
-  // names one. Nothing remembered means every prompt is asked: unlike the Claude sessions, a
-  // conversation that is continued does not start out allowing everything.
-  const before = remembered.get(sessionId)
-  if (typeof options.permissionMode !== 'string' && before?.agent === agent) record.permissionMode = before.permissionMode
-  try {
-    applyWorktree(record)
-    records.set(sessionId, record)
-    remembered.delete(sessionId)
-    await openSession(record, loadId)
-    // A model the agent does not offer fails the start: a session must not run on another model
-    // than the one that was asked for.
-    const wanted = typeof options.model === 'string' && options.model ? options.model : null
-    const model = record.controls.find((control) => control.kind === 'model')
-    if (wanted && wanted !== model?.value) {
-      if (!model) throw new SessionFailure('model_not_offered', `${agent.name} does not offer a choice of model.`)
-      await chooseControl(record, model, wanted)
-    }
-  } catch (error) {
-    if (records.get(sessionId) === record) {
-      closeConnection(record)
-      records.delete(sessionId)
-    }
-    return failed(asFailure(record, error))
-  }
-  const stale = Boolean(loadId) && record.sdkSessionId !== loadId
-  const items = loadId && !stale ? historyOf(record) : null
-  if (items) sendEvent('claude:history', { sessionId, items })
-  if (record.commands.length) sendEvent('claude:commands', { sessionId, commands: record.commands })
-  emitStatus(record)
-  return {
-    ok: true,
-    sessionId,
-    sdkSessionId: record.sdkSessionId,
-    ...(stale ? { stale: true, requestedSdkSessionId: loadId } : {}),
-    ...(items ? { found: true, itemCount: items.length, items, hasMore: false } : {}),
+  } finally {
+    finished()
+    if (starting.get(sessionId) === current) starting.delete(sessionId)
   }
 }
 
@@ -1373,5 +1389,5 @@ process.once('exit', () => {
 })
 
 export function __sessionsForTests() {
-  return { records, remembered, leaving }
+  return { records, remembered, leaving, starting }
 }

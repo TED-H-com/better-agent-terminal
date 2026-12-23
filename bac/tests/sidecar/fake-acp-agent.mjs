@@ -31,8 +31,11 @@
 // FAKE_ACP_SLOW_START (milliseconds before initialize answers), FAKE_ACP_SLOW_EXIT (milliseconds
 // the process stays after it was told to end), FAKE_ACP_PROTOCOL (the protocol version it claims,
 // 1 by default), FAKE_ACP_CONFIG (1 = sessions offer configuration options instead of the model
-// and mode lists), FAKE_ACP_NO_IMAGES (1 = prompts may not carry images).
+// and mode lists), FAKE_ACP_NO_IMAGES (1 = prompts may not carry images), FAKE_ACP_HOLD (methods,
+// separated by commas, whose requests wait for the test's word through the loopback port in
+// FAKE_ACP_GATE before they are carried out).
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { connect } from 'node:net'
 import { createInterface } from 'node:readline'
 
 const env = process.env
@@ -85,6 +88,37 @@ const configOptions = (session) => [
 const choices = (session) => (CONFIG
   ? { configOptions: configOptions(session) }
   : { modes: { ...MODES, currentModeId: session.modeId }, models: { ...MODELS, currentModelId: session.modelId } })
+
+// A held request (FAKE_ACP_HOLD) is named to the test's gate, { hold, pid, method }, and waits for
+// the gate's word { hold }: then it is carried out, or with { hold, fail } it fails with that
+// message. A gate that is gone holds nothing. A request that is not held is carried out in the same
+// turn, as before.
+const holds = new Set((env.FAKE_ACP_HOLD || '').split(',').filter(Boolean))
+const gateWords = new Map() // hold number -> resolve
+let gate = null
+let gateGone = false
+let holdCount = 0
+function held(method) {
+  if (!holds.has(method) || !env.FAKE_ACP_GATE || gateGone) return null
+  if (!gate) {
+    gate = connect(Number(env.FAKE_ACP_GATE), '127.0.0.1')
+    gate.on('error', () => {})
+    gate.on('close', () => {
+      gateGone = true
+      for (const resolve of gateWords.values()) resolve({})
+      gateWords.clear()
+    })
+    createInterface({ input: gate }).on('error', () => {}).on('line', (line) => {
+      const word = JSON.parse(line)
+      gateWords.get(word.hold)?.(word)
+      gateWords.delete(word.hold)
+    })
+  }
+  const hold = ++holdCount
+  const word = new Promise((resolve) => gateWords.set(hold, resolve))
+  gate.write(JSON.stringify({ hold, pid: process.pid, method }) + '\n')
+  return word.then(({ fail }) => { if (fail) throw new Error(fail) })
+}
 
 let authenticated = env.FAKE_ACP_AUTH !== '1'
 let nextRequest = 1
@@ -311,6 +345,8 @@ createInterface({ input: process.stdin, crlfDelay: Infinity }).on('line', async 
     return
   }
   try {
+    const hold = held(frame.method)
+    if (hold) await hold
     write({ jsonrpc: '2.0', id: frame.id, result: await method(frame.params) })
   } catch (error) {
     write({ jsonrpc: '2.0', id: frame.id, error: { code: error.code ?? -32603, message: error.message } })

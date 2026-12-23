@@ -27,7 +27,7 @@ for (const agent of agents.AGENTS) withoutAgent(agent.id)
 
 // How long a test waits for something the sidecar or the agent has to do. Generous: the test
 // machines run many processes at once, and a wait that ends early is a false failure.
-const PATIENCE_MS = 60_000
+export const PATIENCE_MS = 60_000
 
 let requestId = 0
 // One call of a sidecar method, as the app makes it. An error answer is thrown.
