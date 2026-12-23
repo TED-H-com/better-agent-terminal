@@ -30,6 +30,41 @@ Downloads that the signed-in Dashboard starts, such as a report, an artifact rev
 
 On Linux the Dashboard window has no native message channel: its page cannot send anything to the app. On Windows and macOS the channel is still there, and refusing application commands from the window is the only layer that keeps the page away from them.
 
+## Sharing with the Connector on this computer
+
+The Connector on the same computer can work with this application's workspaces and sessions without a pasted Connection URL. The **Dashboard** dialog shows whether they are shared and offers **Share with this computer's Connector…**. Nothing is written until the person confirms. The confirmation says exactly what allowing does: the application's server starts each time the application starts, and the Connector on this computer can read the server's connection token from a file that only this account can read; then choose **This computer** in the Dashboard's setup. The texts exist in English and Traditional Chinese, and in the app's other languages.
+
+After the confirmation the dialog turns on the existing **start the server with the application** setting. A stopped server is started through the same call that Settings uses, with the saved port and interface and the same defaults (9876, localhost). A running server is never restarted, and the chosen port and interface never change. Then the app writes two files in `<application data>/bac/`. In a window connected to another host the dialog still applies to this computer.
+
+What is shared is the server's address on this computer, its certificate pin and its current connection token: the same facts as a Connection URL. Nothing else is shared. The server's own token and certificate files, the wire protocol, the profiles list and the settings stay as they are.
+
+The file contract is the Connector's, from its design document `docs/design/local-host.md`, section *Application sharing contract*:
+
+**`local-host.json`**: UTF-8 JSON, one object, at most 4096 bytes, with exactly these keys:
+
+| Key | Value |
+| --- | --- |
+| `schema` | the integer `1` |
+| `url` | `wss://127.0.0.1:<port>`, exactly this form: decimal port 1–65535 without leading zeros, nothing after it (no slash, path, query or user information) |
+| `fingerprint` | exactly 64 characters `0-9A-F`: the SHA-256 of the server certificate (DER), upper case, no separators |
+
+**`local-host.token`**: the server's current connection token: 8–4096 printable ASCII characters without whitespace (`!`…`~`), optionally followed by one line feed, and nothing else.
+
+Both are regular files owned by the person. On POSIX systems they have mode 0600, the app creates a missing `bac/` directory with mode 0700, and the files are never links. The app replaces each file atomically: it writes a new file in the same directory and then renames it. When `bac/` or either name is a link, a directory where a file belongs, or `bac/` belongs to another account or can be written by the group or others, the app writes nothing and the dialog reports a failure. The token file is written first, then the descriptor. The pin is the server's own fingerprint without its colons.
+
+The descriptor exists exactly while the person allows the sharing. The app keeps the files current at two moments, and only when the descriptor exists. After a start, it rewrites the token file and then the descriptor. After a token rotation in Settings, it rewrites the token file, and the Connector stays connected with no setup step. A failure to write is logged and never fails the start or the rotation.
+
+The dialog reports one of five states: not shared; shared; shared but the server is stopped; the server does not listen on this computer's loopback address; failed (the files could not be written or no longer match the server).
+
+To stop, choose **Stop sharing** in the dialog. It asks for no confirmation and removes the descriptor first, then the token file. Stopping twice is harmless. The server keeps running, and the dialog says that it can be stopped in Settings → Remote. No setting changes. The Connector's setup then names the host and says that the application no longer shares its connection.
+
+Limits:
+
+- **Loopback only.** The files are written only when the server listens on `127.0.0.1` (interface localhost) or on `0.0.0.0` (all interfaces), and the address in the descriptor is always `wss://127.0.0.1:<port>`. A server bound only to a Tailscale address is not shared; the dialog asks for localhost or All interfaces in Settings → Remote. Use the Connection URL for other cases.
+- **No headless confirmation.** The headless server has no confirmation screen and never creates the files. When the descriptor already exists in its data directory, its start and its rotation keep the files current there as well.
+- **Windows** has no POSIX mode. The files rely on the account's profile directory for protection, as the Connector's reader does. Windows and macOS have not been run.
+- **An address change needs a new host in the Connector.** A start on another port rewrites the descriptor, but the Connector keeps the address and pin it set up, so a changed port needs a new host there.
+
 ## Checks
 
 Run from the repository root with Node 24, the pinned pnpm, Rust and installed dependencies:

@@ -167,6 +167,17 @@ Keep the nine marked sites together when merging. Run `node --test bac/tools/tes
 
 Run the headless Rust tests filtered to `bac_dashboard`, the renderer tests and the browser checks in English and Traditional Chinese. On desktop, verify the real file sign-in and last-window behaviour with an isolated installation. On Linux also run the ignored display test under a virtual display: `xvfb-run -a cargo test --locked --lib bac_dashboard::webview_tests::a_page_reaches_native_code_only_while_its_channel_exists -- --ignored --exact` in `src-tauri`. It fails if wry renames or adds a page message handler. Run `bac_dashboard::webview_tests::a_link_that_leaves_the_dashboard_goes_to_the_opener_and_opens_no_window` the same way; it fails if a link that leaves the Dashboard no longer reaches the new-window handler or opens a window. The Dashboard window opens links through `commands::shell::shell_open_external` without a hook; if upstream renames or changes that function, keep the Dashboard on the app's one opener. Its download notice reads the app's language through `settings_load_impl`, the same reader the Dock badge uses, and shows a native message through the dialog plugin; both are used without a hook. Keep this command out of remote dispatch and the Dashboard window out of the application window registry.
 
+## Local host sharing hooks
+
+Sharing with the Connector on this computer (see the README) keeps the two files in `<data-dir>/bac/` current through three marked sites. `src-tauri/src/bac/local_host.rs` holds everything else.
+
+| File | Markers and behaviour to keep |
+| --- | --- |
+| `src-tauri/src/lib.rs` | `local-host-module` includes the module in every build, headless included. |
+| `src-tauri/src/remote_server.rs` | `local-host-start` runs right after a successful start has stored the running server. It hands over the held lock so the module can release it before it reads `connection_info()`. `local-host-rotation` runs right after `rotate_token` has persisted the new token and passes that token. The server lock is still held there, so the module must not read the connection. |
+
+Both hooks do nothing while no descriptor exists, log a failure through `commands::app::log_tauri` and never fail the start or the rotation. If upstream moves the start or the rotation, keep each hook after the point where the new facts are stored. If upstream changes `RemoteConnectionInfo`, its `AA:BB:…` fingerprint, `bound_host_for_interface` or the token format, review the module's conversions against the contract table in the README. Then run the Rust tests filtered to `bac_local_host`, `remote_server` and `bac_dashboard`. The `remote_server::profile_context_integration_tests::local_host_sharing` tests start a real server and connect with only the two files.
+
 ## Raise a Rust dependency floor
 
 Choose the advisory's fixed version and the lowest companion versions its packaged manifests require, retaining the current minor lines unless a requirement forces a reviewed exception. Record the starting manifests and lock outside the repository, along with the intended package changes. Update `security-floor.json` with the advisory and enforced minimum after resolving the lock.
