@@ -449,24 +449,16 @@ mod process {
     use super::*;
     use std::os::unix::fs::{symlink, PermissionsExt};
     const CANARY: &str = "sensitive-output-canary";
-    const PROGRAM: &str = r#"#!/bin/sh
-set -eu
-cd "$(dirname "$0")"
-test -z "${PYTHONHOME-}${PYTHONPATH-}"
-case "$0" in
-  */batc) test "$1" = managed-runtime; shift ;;
-esac
-case "$1" in
-  describe) test "$#" = 1 ;;
-  browser|status|resume|stop) test "$#" = 3 && test "$2" = --data-dir && test "$3" = "$PWD/central" || exit 3 ;;
-  *) exit 4 ;;
-esac
-echo "$1" >> calls
-echo sensitive-output-canary >&2
-cat "$1.out"
-if test -f delay; then exec 1>&-; exec sleep 4; fi
-exit "$(cat "$1.code")"
-"#;
+    // A stand-in for the Connector program, kept in the repository with its
+    // executable bit; each rig reaches it through a link of the required name
+    // and it finds its answers beside the link. The test process never runs a
+    // file that it wrote: a child that another test thread starts meanwhile
+    // inherits that file while it is still open for writing, and running it
+    // then fails as "text file busy".
+    const PROGRAM: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/bac/dashboard/testdata/connector-program.sh"
+    );
 
     struct Rig {
         root: tempfile::TempDir,
@@ -482,8 +474,7 @@ exit "$(cat "$1.code")"
         fn named(name: &str) -> Self {
             let root = tempfile::tempdir().unwrap();
             let program = root.path().join(name);
-            fs::write(&program, PROGRAM).unwrap();
-            fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+            symlink(PROGRAM, &program).unwrap();
             let rig = Self {
                 root,
                 program,
@@ -595,7 +586,7 @@ exit "$(cat "$1.code")"
             choice::load(rig.root.path()).unwrap().as_ref(),
             Some(&rig.program)
         );
-        fs::copy(&first, &next).unwrap();
+        symlink(PROGRAM, &next).unwrap();
         fs::remove_file(&first).unwrap();
         fs::remove_file(&rig.program).unwrap();
         symlink(&next, &rig.program).unwrap();
