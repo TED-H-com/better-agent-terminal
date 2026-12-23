@@ -350,12 +350,23 @@ fn poisoned_connection_returns_internal_error() {
 }
 
 #[test]
+fn agent_turn_ids_are_advertised_without_a_channel() {
+    let connection = Connection::default();
+    let reply = call(&connection, &hello());
+    assert_eq!(reply["value"]["features"]["agentTurnIds"], true);
+    assert!(!channels().any(|(_, feature, _)| *feature == "agentTurnIds"));
+    for channel in ["bac:agent-turn-ids", "bac:agentTurnIds"] {
+        assert_eq!(code(&call(&connection, &frame(channel))), "UNKNOWN_CHANNEL");
+    }
+}
+
+#[test]
 fn hello_features_and_limits_match_dispatch_constants() {
     let value = hello_value(HOST);
-    // The agent channels are one more feature.
+    // The agent channels share one feature. Turn identifiers enable no channel.
     assert_eq!(
         value["features"].as_object().unwrap().len(),
-        STAGE_A_CHANNELS.len() + 1
+        STAGE_A_CHANNELS.len() + 2
     );
     for (_, feature, enabled) in STAGE_A_CHANNELS
         .into_iter()
@@ -363,6 +374,10 @@ fn hello_features_and_limits_match_dispatch_constants() {
     {
         assert_eq!(value["features"][feature], enabled);
     }
+    assert_eq!(
+        value["features"]["agentTurnIds"],
+        crate::agents::AGENT_TURN_IDS_ENABLED
+    );
     assert_eq!(
         value["limits"],
         json!({

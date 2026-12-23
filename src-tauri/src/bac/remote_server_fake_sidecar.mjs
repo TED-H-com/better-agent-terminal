@@ -8,6 +8,10 @@ for await (const line of createInterface({ input: process.stdin })) {
   let error
   if (method === 'fixture.reset') { calls = []; answers = new Map(); result = true }
   else if (method === 'fixture.calls') result = calls
+  else if (method === 'fixture.turnEnd') {
+    process.stdout.write(JSON.stringify({ jsonrpc: '2.0', method: 'event:claude:turn-end', params }) + '\n')
+    result = true
+  }
   else if (method === 'fixture.exit') result = true
   // What a method answers from now on: { method, result }, or { method, error } to fail.
   else if (method === 'fixture.answer') { answers.set(params.method, params); result = true }

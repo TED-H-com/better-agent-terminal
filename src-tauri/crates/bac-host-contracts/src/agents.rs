@@ -8,6 +8,7 @@ use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
 pub const AGENTS_ENABLED: bool = true;
+pub const AGENT_TURN_IDS_ENABLED: bool = true;
 /// Channel, feature and whether it is enabled, as in `wire::STAGE_A_CHANNELS`. The four
 /// channels are one feature.
 pub const AGENT_CHANNELS: [(&str, &str, bool); 4] = [

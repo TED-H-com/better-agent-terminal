@@ -373,7 +373,16 @@ mod bac_tests {
                 extra_env: vec![],
             },
         };
-        fake.call("fixture.reset");
+        // The bridge installs its event sink when it starts the process.
+        fake.state
+            .call_with_emit(
+                &fake.config,
+                Some(host.ctx.sidecar_emit_sink()),
+                "fixture.reset",
+                json!({}),
+                Duration::from_secs(5),
+            )
+            .unwrap();
         Some((host, fake))
     }
     #[test]
@@ -416,6 +425,46 @@ mod bac_tests {
             .iter()
             .all(|call| !call["method"].as_str().unwrap().contains(':')));
         ws.close(None).unwrap();
+    }
+    #[test]
+    fn program_turn_end_survives_repeated_sync_and_reconnect() {
+        let Some((host, fake)) =
+            fake_sidecar_host("program_turn_end_survives_repeated_sync_and_reconnect")
+        else {
+            return;
+        };
+        let (mut ws, _, _) = connect(&host, true);
+        let mut sync = json!({"channel":"claude:sync-session","params":{"sessionId":"program"}});
+        let snapshot = invoke(&mut ws, sync.clone());
+        assert_eq!(snapshot["mode"], "snapshot");
+        sync["params"]["cursor"] = snapshot["cursor"].clone();
+
+        let params = json!({"sessionId":"program","payload":{
+            "reason":"completed","result":"done","sdkSessionId":"conversation",
+            "turnId":"batp-0123456789abcdef0123456789abcdef"
+        }});
+        fake.call_with("fixture.turnEnd", params.clone());
+        loop {
+            let frame = decode_remote_text_frame(&ws.read().unwrap().into_text().unwrap()).unwrap();
+            if frame["type"] == "event" && frame["channel"] == "agent:turn-end" {
+                assert_eq!(frame["params"], params);
+                break;
+            }
+        }
+
+        let read = |socket: &mut Socket| {
+            let delta = invoke(socket, sync.clone());
+            assert_eq!(delta["mode"], "delta");
+            assert_eq!(delta["events"].as_array().unwrap().len(), 1);
+            assert_eq!(delta["events"][0]["channel"], "claude:turn-end");
+            assert_eq!(delta["events"][0]["params"], params);
+        };
+        read(&mut ws);
+        read(&mut ws);
+        ws.close(None).unwrap();
+        let (mut reconnect, _, _) = connect(&host, true);
+        read(&mut reconnect);
+        reconnect.close(None).unwrap();
     }
     #[test]
     fn agent_channels_ask_the_sidecar_and_pass_on_the_named_fields_only() {
@@ -866,7 +915,7 @@ mod bac_tests {
             first["value"]["features"],
             json!({
                 "workspaceRead":true,"workspaceAddTerminal":true,"sessionLocate":true,"gitObserve":false,
-                "agents":true
+                "agents":true,"agentTurnIds":true
             })
         );
         assert_eq!(

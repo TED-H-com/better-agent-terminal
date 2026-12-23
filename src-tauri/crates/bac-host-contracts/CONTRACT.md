@@ -3,7 +3,7 @@
 Authentication adds only `capabilities.bac = {"protocol":"bac/1","minor":0}`
 to version 2 results. Authentication does no identity I/O. Version 1 is unchanged.
 `serverVersion` remains the upstream version. `workspaceRead`, `sessionLocate`,
-`workspaceAddTerminal` and `agents` are true; `gitObserve` is false.
+`workspaceAddTerminal`, `agents` and `agentTurnIds` are true. `gitObserve` is false.
 
 `bac:hello` takes `{protocol:"bac/1", minor:0, expectedHostId?:string}` in the
 existing invoke envelope. Validation order is shape, size, presence of `contextId`,
@@ -504,3 +504,37 @@ A client of these channels:
 
 Feature gate: `AGENTS_ENABLED` is `true`. The host answers on the thread of the
 invoke and waits up to 45 seconds for its runtime.
+
+### Prompt turn identifiers
+
+In a session that runs a program agent, every `claude:turn-end` event that ends
+a prompt turn the agent program received carries the following identifier.
+
+    payload.turnId = "batp-" + 32 lowercase hexadecimal characters
+
+The runtime creates the identifier once per prompt turn, at the moment it hands
+the `session/prompt` request to the agent's connection. It draws 16 random bytes
+from the platform's cryptographic source for each turn. Two turns never share
+an identifier, even across sessions or restarts of the runtime. The identifier
+is on the terminal whatever the reason is — completed, interrupted, aborted,
+error — as long as the agent program received the prompt of that turn.
+
+A terminal event without a prompt turn behind it carries no `turnId` and no
+placeholder. This includes a turn that failed or was cancelled before the prompt
+was handed over (the process could not be started, the session could not be
+loaded, the turn was cancelled while it waited), the explicit signal `abort`
+sends when no turn runs, and the report of a failure outside the turn.
+A repeated send with the same client message identifier starts no turn and
+therefore names none.
+
+Nothing else of the payload changes. `reason`, `result` and `sdkSessionId` stay
+where and when they are today. The identifier travels only in the terminal
+event and is therefore the same whenever a client reads that retained event
+again. The reply to the send, `claude:message`, `claude:status`, `claude:result`,
+`claude:error`, session metadata and the history a loaded session replays all
+omit it. The host stores nothing for it and writes no identifier to disk.
+
+`bac:hello` advertises `features.agentTurnIds`, `true` on this host
+(`AGENT_TURN_IDS_ENABLED`). It enables no channel. It states the property above
+for every program agent the host offers. A host from before this change has no
+such key, which a client reads as "does not name those turns".

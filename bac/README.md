@@ -48,6 +48,8 @@ The inventory rejects unlisted differences, stale entries, changed diff digests,
 
 The tests in `bac/tests/sidecar/` run the sidecar's runtime for the agents that work through their own programs against a scripted agent. They start no installed agent and need no account.
 
+For Antigravity and Grok, `features.agentTurnIds` in `bac:hello` tells clients that each prompt handed to the program has a unique `payload.turnId` (`batp-` followed by 32 lowercase hexadecimal characters) only in its `claude:turn-end` event. This includes interruptions, aborts and errors after handoff. A terminal without a sent prompt has no identifier. Reading the retained event again returns the same identifier.
+
 The tests in `bac/tests/renderer/` run the page's side of those agents against a stand-in for the app: what the page knows of the agents a host offers, how a terminal gets its session, the timeline, the settings form and the texts in the app's four languages. They start no app and no agent.
 
 `bac/tests/browser/agent-screens.mjs` runs the screens of those agents from end to end: the built page in a browser, the sidecar's runtime behind it and the scripted agent in place of the real programs. It follows a terminal from the menu to its session, a turn with a tool call and a question, the stop, the restart, the earlier conversations, the settings, the close and what a window of a remote host shows, in any of the app's languages. The app does not depend on a browser driver, so this check is run by hand and is not part of CI. It needs the built page and a Playwright package with its Chromium from elsewhere:

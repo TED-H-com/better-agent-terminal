@@ -155,9 +155,13 @@ fn channels() -> impl Iterator<Item = &'static (&'static str, &'static str, bool
 }
 
 pub fn hello_value(host: &str) -> Value {
-    let features: serde_json::Map<String, Value> = channels()
+    let mut features: serde_json::Map<String, Value> = channels()
         .map(|(_, feature, enabled)| ((*feature).to_owned(), Value::Bool(*enabled)))
         .collect();
+    features.insert(
+        "agentTurnIds".into(),
+        Value::Bool(crate::agents::AGENT_TURN_IDS_ENABLED),
+    );
     json!({"protocol":"bac/1","minor":0,"hostId":host,"build":build(),
         "features":features,
         "limits":{"requestBytes":REQUEST_BYTES,"resultBytes":RESULT_BYTES,"registrationBytes":REGISTRATION_BYTES,
