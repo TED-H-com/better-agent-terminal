@@ -26,6 +26,8 @@ export interface SessionFailure {
   message: string
   /** What the user runs in a terminal to sign in, when that is what is missing. */
   signIn: string
+  /** The agent's own words, when the host told the failure in other words. */
+  detail?: string
 }
 
 export type OpenedSession =
@@ -57,8 +59,8 @@ export function messageOf(error: unknown): string {
   return String(error)
 }
 
-const failed = (agent: OfferedAgent | null, code: string, message: string, signIn = ''): OpenedSession =>
-  ({ ok: false, agent, failure: { code, message, signIn } })
+const failed = (agent: OfferedAgent | null, code: string, message: string, signIn = '', detail = ''): OpenedSession =>
+  ({ ok: false, agent, failure: { code, message, signIn, ...(detail ? { detail } : {}) } })
 
 // A session of the host's that is one of these agents' says which agent it is. What the host
 // answers for a terminal without a session of ours (nothing, or what it remembers of another
@@ -155,7 +157,7 @@ async function open(terminalId: string, conversation: Conversation): Promise<Ope
   }
   if (!isRecord(started) || started.ok !== true) {
     const refused = isRecord(started) ? started : {}
-    return failed(agent, text(refused.code) || 'agent_failed', text(refused.error), text(refused.signIn))
+    return failed(agent, text(refused.code) || 'agent_failed', text(refused.error), text(refused.signIn), text(refused.detail))
   }
   // The conversation that runs now: the one asked for, or a new one when that could not be loaded.
   workspaceStore.setTerminalSdkSessionId(terminalId, text(started.sdkSessionId) || undefined)

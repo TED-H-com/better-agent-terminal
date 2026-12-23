@@ -76,15 +76,23 @@ const failed = (error) => ({
   error: error?.message ?? String(error),
   code: error instanceof SessionFailure ? error.code : 'agent_failed',
   ...(error?.signIn ? { signIn: error.signIn } : {}),
+  ...(error?.detail ? { detail: error.detail } : {}),
 })
+
+// The agent answers that it needs a sign-in: with the protocol's code for that, or with words that
+// say exactly that. An error that only mentions an account, a sign-in page or a credential is the
+// agent's own and is told in its words.
+const needsSignIn = (error) => error instanceof AcpError
+  && (error.code === -32000 || /^(?:authentication|login) required\b/i.test(String(error.message ?? '')))
 
 function asFailure(record, error) {
   if (error instanceof SessionFailure) return error
   const { name, signIn } = record.agent
   const message = String(error?.message ?? error)
-  if (error instanceof AcpError && (error.code === -32000 || /auth(?:entic|oriz)|\bsign.?in\b|\blog.?in\b|credential/i.test(message))) {
+  if (needsSignIn(error)) {
+    logWarn(`[bac-agent] ${record.agent.id} ${short(record.sessionId)}: not signed in: ${message}`)
     return new SessionFailure('sign_in_required',
-      `${name} is not signed in on this machine. Run "${signIn}" in a terminal there, then try again.`, { signIn })
+      `${name} is not signed in on this machine. Run "${signIn}" in a terminal there, then try again.`, { signIn, detail: message })
   }
   return new SessionFailure('agent_failed', message.startsWith(name) ? message : `${name}: ${message}`)
 }
@@ -599,7 +607,7 @@ async function handshake(record, connection, loadId) {
         for (const [id, known] of tools) record.tools.set(id, known)
       }
     } catch (error) {
-      if (asFailure(record, error).code === 'sign_in_required' || connection.exited) throw error
+      if (needsSignIn(error) || connection.exited) throw error
       logWarn(`[bac-agent] ${record.agent.id} ${short(record.sessionId)}: earlier conversation ${loadId} not loaded: ${error?.message ?? error}`)
     } finally {
       record.replay = null
@@ -1226,7 +1234,13 @@ function endTurn(record, turn, outcome) {
     sendEvent('claude:error', { sessionId, error: outcome.error })
     emitStatus(record)
     sendEvent('claude:turn-end', { sessionId, payload: { reason: 'error', ...identity } })
-    return { ok: false, error: outcome.error, ...(outcome.code ? { code: outcome.code } : {}), ...(outcome.signIn ? { signIn: outcome.signIn } : {}) }
+    return {
+      ok: false,
+      error: outcome.error,
+      ...(outcome.code ? { code: outcome.code } : {}),
+      ...(outcome.signIn ? { signIn: outcome.signIn } : {}),
+      ...(outcome.detail ? { detail: outcome.detail } : {}),
+    }
   }
   record.totalUsage = { ...(record.totalUsage ?? {}), numTurns: (record.totalUsage?.numTurns ?? 0) + 1 }
   if (outcome.reason === 'completed') {
@@ -1287,7 +1301,7 @@ async function runTurn(record, params, onAccepted) {
     }
   } catch (error) {
     const failure = asFailure(record, error)
-    outcome = { reason: 'error', error: failure.message, code: failure.code, signIn: failure.signIn }
+    outcome = { reason: 'error', error: failure.message, code: failure.code, signIn: failure.signIn, detail: failure.detail }
   }
   return endTurn(record, turn, turn.cancel ? { reason: turn.cancel } : outcome)
 }

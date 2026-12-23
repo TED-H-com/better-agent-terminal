@@ -133,12 +133,17 @@ test('a start that the host refuses says why, and the terminal keeps its convers
     await failureOf(() => ({ ok: false, code: 'sign_in_required', error: 'Not signed in.', signIn: 'agy login' })),
     { code: 'sign_in_required', message: 'Not signed in.', signIn: 'agy login' },
   )
+  // The agent's own words come along when the host told the failure in its own.
+  assert.deepEqual(
+    await failureOf(() => ({ ok: false, code: 'sign_in_required', error: 'Not signed in.', signIn: 'agy login', detail: 'Authentication required' })),
+    { code: 'sign_in_required', message: 'Not signed in.', signIn: 'agy login', detail: 'Authentication required' },
+  )
   assert.deepEqual(await failureOf(() => ({ ok: false, error: 'It stopped.' })), { code: 'agent_failed', message: 'It stopped.', signIn: '' })
   assert.deepEqual(await failureOf(() => null), { code: 'agent_failed', message: '', signIn: '' })
   assert.deepEqual(await failureOf(() => { throw new Error('no answer') }), { code: 'start_failed', message: 'no answer', signIn: '' })
   assert.deepEqual(await failureOf(() => { throw { message: 'refused by the app' } }), { code: 'start_failed', message: 'refused by the app', signIn: '' })
 
-  assert.equal(bridge.of('claude_start_session').length, 5)
+  assert.equal(bridge.of('claude_start_session').length, 6)
   assert.equal(terminalOf('e1')?.sdkSessionId, 'conversation-1')
 })
 

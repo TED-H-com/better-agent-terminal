@@ -59,6 +59,7 @@ test('an agent that is not signed in says how to sign in', async () => {
       error: `${name} is not signed in on this machine. Run "${signIn}" in a terminal there, then try again.`,
       code: 'sign_in_required',
       signIn,
+      detail: 'Authentication required',
     })
     await assertNotStarted(sessionId)
     await eventually(() => agent.exited(agent.pids()[0]), 'the process of the session that did not start ends')
@@ -174,6 +175,33 @@ test('an agent that loses its sign-in during a session says how to sign in', asy
     sessionId,
     error: 'Antigravity is not signed in on this machine. Run "agy login" in a terminal there, then try again.',
   }])
+})
+
+test('an error that only mentions an account, a sign-in page or a credential keeps the agent\'s words', async () => {
+  const agent = fake()
+  const sessionId = await started(agent)
+  for (const words of [
+    'Your organization is not authorized to use model X',
+    'quota exceeded; see https://x/login for billing',
+    'git credential helper crashed',
+  ]) {
+    const failed = await turn(sessionId, `error:${words}`)
+    assert.deepEqual(named(failed.events, 'claude:error'), [{ sessionId, error: `Antigravity: ${words}` }])
+    assert.deepEqual(shown((await state(sessionId)).messages).at(-1), { system: `Error: Antigravity: ${words}` })
+  }
+  assert.equal((await turn(sessionId, 'say:still here')).end.result, 'still here')
+})
+
+test('a start that fails with words about a credential keeps them', async () => {
+  const agent = fake()
+  agents.__setAgentLauncherForTests('agy', {
+    command: process.execPath,
+    args: ['-e', "require('fs').writeSync(2, 'git credential helper crashed\\n'); process.exit(7)"],
+  })
+  const { sessionId, result } = await start(agent)
+
+  assert.deepEqual(result, { ok: false, error: 'Antigravity ended (code 7): git credential helper crashed', code: 'agent_failed' })
+  await assertNotStarted(sessionId)
 })
 
 test('a missing program ends the turn without a prompt identifier', async () => {
