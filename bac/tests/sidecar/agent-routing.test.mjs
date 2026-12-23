@@ -96,6 +96,27 @@ test('a session id belongs to the agent it was last started with', async () => {
   assert.equal(runtime.ownsSession(sessionId), true)
 })
 
+test('a stop that comes while a start waits for the other agents to let go is the stop of that start', async () => {
+  const agent = fake()
+  const sessionId = randomUUID()
+  // The sidecar answers the lines of one read in the same turn of the event loop: here the start
+  // of a terminal and its stop, as when the terminal is closed right after it was opened.
+  const starting = call('claude.startSession', { sessionId, options: { cwd: agent.cwd, agentPreset: agent.preset } })
+  const stopping = call('claude.stopSession', { sessionId })
+  const [start, stop] = await Promise.all([starting, stopping])
+
+  // The start began here, so the stop ended it: its process is gone (the start answers only
+  // after the process ended) and no session is left running.
+  assert.deepEqual([start.ok, start.code], [false, 'agent_failed'], JSON.stringify(start))
+  assert.deepEqual(stop, { ok: true, existed: true })
+  assert.equal(runtime.__sessionsForTests().records.has(sessionId), false)
+  assert.equal(await state(sessionId), null)
+
+  // The terminal can still be started again.
+  assert.equal((await call('claude.startSession', { sessionId, options: { cwd: agent.cwd, agentPreset: agent.preset } })).ok, true)
+  assert.equal((await turn(sessionId, 'say:after the stop')).end.result, 'after the stop')
+})
+
 test('what these agents do not have is answered as not available', async () => {
   const agent = fake()
   const sessionId = await started(agent)

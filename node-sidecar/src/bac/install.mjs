@@ -11,6 +11,18 @@ import { claudeTurn } from './claude-turns.mjs'
 
 const owned = (params) => runtime.ownsSession(params?.sessionId)
 
+// The starts that wait for the other runtime to let go of their session, by session id.
+const arriving = new Map()
+
+// A call for a session whose start waits for the other runtime is decided once that start has
+// begun here: a stop that comes meanwhile, in the same read as the start, is the stop of that start.
+function ownedOnceStarted(params) {
+  const starting = arriving.get(params?.sessionId)
+  if (!starting) return owned(params)
+  const decide = () => owned(params)
+  return starting.then(decide, decide)
+}
+
 // A session has one runtime. A start names the kind of agent by its preset and so decides which
 // one has the session from then on; the other one lets go of it. The answer is a promise only
 // when the other one has to let go first.
@@ -18,7 +30,13 @@ let stopElsewhere
 function startsHere(params) {
   const sessionId = params?.sessionId
   if (agentForPreset(params?.options?.agentPreset)) {
-    if (typeof sessionId === 'string' && sessionId && !owned(params)) return stopElsewhere({ sessionId }).then(() => true)
+    if (typeof sessionId === 'string' && sessionId && !owned(params)) {
+      const here = stopElsewhere({ sessionId }).then(() => true)
+      arriving.set(sessionId, here)
+      const begun = () => { if (arriving.get(sessionId) === here) arriving.delete(sessionId) }
+      here.then(begun, begun)
+      return here
+    }
     return true
   }
   if (owned(params)) runtime.release(sessionId)
@@ -28,7 +46,7 @@ function startsHere(params) {
 // A resume without a preset stays with whoever has the session.
 function resumesHere(params) {
   const preset = params?.options?.agentPreset
-  return typeof preset === 'string' && preset ? startsHere(params) : owned(params)
+  return typeof preset === 'string' && preset ? startsHere(params) : ownedOnceStarted(params)
 }
 
 // [method, the answer for a session that is run here, which calls that is]
@@ -88,7 +106,7 @@ export function installAgentRuntime() {
   const missing = ROUTES.map(([method]) => method).filter((method) => !handlers.has(method))
   if (missing.length) throw new Error(`agent runtime: the sidecar has no handler for ${missing.join(', ')}`)
   stopElsewhere = handlers.get('claude.stopSession')
-  for (const [method, here, isHere = owned] of ROUTES) handlers.set(method, routed(here, handlers.get(method), isHere))
+  for (const [method, here, isHere = ownedOnceStarted] of ROUTES) handlers.set(method, routed(here, handlers.get(method), isHere))
   // The ":" keeps these methods to the app and to the host's own channels: a host turns the channel
   // of a remote client into a method name that never has one.
   registerHandler('bac:agents.list', async () => listAgents())
