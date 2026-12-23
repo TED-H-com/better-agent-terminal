@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { after, test } from 'node:test'
 
 import { call, closeAll, event, eventsOf, eventually, fake, mark, named, shown, started, state, turn } from './harness.mjs'
-import { HISTORY_PAGE_MAX_BYTES } from '../../../node-sidecar/src/lib/history-page.mjs'
+import { HISTORY_PAGE_MAX_BYTES, HISTORY_RESPONSE_MAX_BYTES } from '../../../node-sidecar/src/lib/history-page.mjs'
 
 after(closeAll)
 
@@ -245,8 +245,8 @@ test('a timeline too large for one history event keeps its newest part', async (
   const agent = fake()
   const sessionId = await started(agent)
   const rows = 24
-  await turn(sessionId, Array.from({ length: rows }, (_, index) => `big:b${index}:120000`).join('\n'))
-  assert.equal((await state(sessionId)).messages.length, rows + 1)
+  const { events } = await turn(sessionId, Array.from({ length: rows }, (_, index) => `big:b${index}:120000`).join('\n'))
+  assert.equal(named(events, 'claude:tool-result').length, rows)
 
   const view = await call('claude.clientResume', { sessionId })
   const size = Buffer.byteLength(JSON.stringify(view.items))
@@ -256,6 +256,26 @@ test('a timeline too large for one history event keeps its newest part', async (
   assert.equal(view.items.at(-1).id, `b${rows - 1}`)
   assert.ok(view.items.length > rows / 2 && view.items.length < rows + 1)
   assert.equal(view.itemCount, view.items.length)
+
+  // The state of the session is one reply, which a host passes on to a remote client only
+  // below the same limit: it holds the same rows.
+  assert.deepEqual((await state(sessionId)).messages, view.items)
+})
+
+test('the state of a session with more than a host passes on in one reply is still one reply', async () => {
+  const agent = fake()
+  const sessionId = await started(agent)
+  const rows = 48
+  const { events } = await turn(sessionId, Array.from({ length: rows }, (_, index) => `big:b${index}:120000`).join('\n'))
+  const whole = named(events, 'claude:tool-result').reduce((sum, item) => sum + Buffer.byteLength(JSON.stringify(item)), 0)
+  assert.ok(whole > HISTORY_RESPONSE_MAX_BYTES, `${whole} bytes of results`)
+
+  const current = await state(sessionId)
+  const size = Buffer.byteLength(JSON.stringify(current))
+  assert.ok(size < HISTORY_RESPONSE_MAX_BYTES, `a state of ${size} bytes`)
+  assert.equal(current.messages[0].historyGap.id, 'hist-memory-gap')
+  assert.equal(current.messages.at(-1).id, `b${rows - 1}`)
+  assert.equal(current.active, true)
 })
 
 test('a session whose agent stopped between turns says so and continues with the next message', async () => {

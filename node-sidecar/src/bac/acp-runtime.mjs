@@ -258,7 +258,8 @@ function diffsOf(content) {
   return diffs
 }
 
-// The timeline as the items of one history event: no larger than a client accepts, the newest kept.
+// The timeline as a client is given it, in a history event or in the state of the session: no
+// larger than a host passes on to a remote client in one frame, the newest kept.
 function historyOf(record) {
   const { sessionId } = record
   const items = boundHistoryItems(record.messages, sessionId)
@@ -985,7 +986,7 @@ export function state(params) {
     autoCompactWindow: null,
     codexSandboxMode: undefined,
     codexApprovalPolicy: undefined,
-    messages: record.messages,
+    messages: historyOf(record),
     isStreaming: record.streaming === true,
     meta: metaOf(record),
     streamingText: record.streamingText || '',
