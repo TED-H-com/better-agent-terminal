@@ -102,7 +102,7 @@ async function askRemoteHost(op, params) {
   if (op !== 'list') return answer
   return answer.map(({ id, name, presets, available, signIn }) => ({ id, name, presets, available, signIn, remote: true }))
 }
-const dashboard = { runtime: 'unset', version: null, program: null, central: 'unknown', window: false, notice: null }
+const dashboard = { runtime: 'unset', version: null, program: null, central: 'unknown', window: false, notice: null, sharing: 'off' }
 let handoffs = 0
 let pickNotice = null
 function localDashboard(op) {
