@@ -1,6 +1,6 @@
 //! The app's command for the agents that run in their own programs (Antigravity and Grok).
 //!
-//! One command with a closed set of operations. In a window of this machine each operation is
+//! The desktop answers updatePolicy locally. Each agent operation on this machine is
 //! one method of the sidecar. In a window of a remote host it is one channel of the host
 //! contract (`bac/1`), which says what the host offers and never how an agent is started there.
 //! Starting, sending to and stopping a session are not here: they use the session commands that
@@ -36,7 +36,12 @@ const TIMEOUT: Duration = Duration::from_secs(45);
 // A remote host waits as long for its own sidecar, so its answer comes before this ends.
 const REMOTE_TIMEOUT: Duration = Duration::from_secs(50);
 
-/// The sidecar method of an operation, or `None` for a name that is not an operation.
+/// The update policy belongs to this desktop build, even in a remote window.
+fn local(op: &str) -> Option<Value> {
+    (op == "updatePolicy").then(|| json!(crate::bac_updates::WITHHELD_REASON))
+}
+
+/// The sidecar method of an operation, or `None` for a name with no sidecar method.
 ///
 /// Every method has a ":" in its name: a host turns the channel of a remote client into a
 /// method name that never has one, so these are reached only through this command.
@@ -201,6 +206,9 @@ pub async fn bac_agents(
     op: String,
     params: Option<Value>,
 ) -> Result<Value, BridgeError> {
+    if let Some(reply) = local(&op) {
+        return Ok(reply);
+    }
     let Some(method) = method(&op) else {
         return Err(BridgeError {
             message: format!("unknown agent operation: {op}"),
@@ -244,6 +252,17 @@ pub async fn bac_agents(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn update_policy_is_answered_only_by_the_local_desktop() {
+        assert_eq!(
+            local("updatePolicy"),
+            Some(json!(crate::bac_updates::WITHHELD_REASON))
+        );
+        assert_eq!(method("updatePolicy"), None);
+        assert_eq!(remote_request("updatePolicy", &Map::new()), None);
+        assert_eq!(local("list"), None);
+    }
 
     #[test]
     fn every_operation_is_a_sidecar_method_that_no_remote_channel_is_turned_into() {

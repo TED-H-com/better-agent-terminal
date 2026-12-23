@@ -45,6 +45,16 @@ The wire comparison in `bac/tests/differential/` is the check for the first comp
 
 Lock digests are not pinned. The inventory validates manifests with offline, frozen pnpm checks on scratch copies and `cargo metadata --locked --offline`; missing caches must be populated through the normal locked install/build. The floor reader checks every resolved version, rejects unsupported package-record formats, and enforces exact local backport provenance. The separate GLib verifier checks the patched source bytes. Open floor entries are reported explicitly.
 
+## Desktop updates
+
+This build does not update itself. The upstream release channel would replace it with the official Better Agent Terminal application and remove this build's additions.
+
+`src-tauri/src/bac/updates.rs` defines the policy. The marked hooks in `update_check`, `update_check_native` and `update_install` consult it before any update work. Remote requests use the same commands. The `update-plugin` hook in `src-tauri/src/lib.rs` also checks the policy before registering the updater plugin.
+
+Enabling updates requires a separate release channel with its own signing key and endpoints. Choosing that channel is a separate decision for the project owner.
+
+The standalone installers in this repository still point to upstream. The running application does not use them.
+
 ## Add a hook
 
 Put the implementation and tests in our own files first. Leave only the necessary call or registration in the upstream lifecycle, with a comment `bac-hook: <id>`. Use a unique ID matching `[a-z0-9][a-z0-9-]*`, declare it in that file's optional `hooks` list, and add its feature, kind, reason, plan and planReason to `upstream-inventory.json`.

@@ -1,4 +1,7 @@
 {
+  "updates": {
+    "withheld": "这个版本不会自动更新。它不是 Better Agent Terminal 的官方发行版。安装官方版并覆盖此版本会移除此版本新增的功能。请从获取此版本的地方获取新版本。"
+  },
   "panel": {
     "opening": "正在启动 {{name}}",
     "empty": "这段对话还没有任何内容。",

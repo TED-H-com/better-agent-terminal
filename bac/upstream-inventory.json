@@ -127,6 +127,20 @@
       "digest": null
     },
     {
+      "path": "renderer/src/components/AboutPanel.tsx",
+      "kind": "hook",
+      "feature": "desktop update policy",
+      "reason": "Show where to get a newer build when self-updates are withheld.",
+      "plan": "keep",
+      "planReason": "Keep the localized explanation and policy lookup in renderer/src/bac/.",
+      "added": 3,
+      "removed": 0,
+      "digest": "2315396fd1fc9838150e196d3427122e01a1e7488167fb1e7323cbeb946d137f",
+      "hooks": [
+        "about-updates"
+      ]
+    },
+    {
       "path": "renderer/src/components/CodexAgentPanel.tsx",
       "kind": "legacy-patch",
       "feature": "archive paging and Codex resume transport",
@@ -156,15 +170,16 @@
     {
       "path": "renderer/src/components/SettingsPanel.tsx",
       "kind": "hook",
-      "feature": "Antigravity and Grok agents",
-      "reason": "One marked line at the end of the agent tab shows the settings section of these agents.",
+      "feature": "desktop update policy, Antigravity and Grok agents",
+      "reason": "One marked line at the end of the agent tab shows the settings section of these agents. The update section shows the build explanation in place of the controls while updates are withheld.",
       "plan": "keep",
-      "planReason": "Retain the single line; the section is a component in renderer/src/bac/.",
-      "added": 3,
+      "planReason": "Keep both components in renderer/src/bac/ and leave the original update controls intact.",
+      "added": 7,
       "removed": 0,
-      "digest": "e603bae30336d5a102b70513e976dab8df5dcbea82d4062fb2ae83da577ee81a",
+      "digest": "61c75e132e2444ae392e92a0879a976674e5b5dfaddb7e62410139eefb8e5b38",
       "hooks": [
-        "agent-settings"
+        "agent-settings",
+        "settings-updates"
       ]
     },
     {
@@ -319,18 +334,36 @@
       "digest": "1ba75ddd1c8dfc8e96774ce02519a3f7b067526c5cc6ce3b641080c84cd85549"
     },
     {
+      "path": "src-tauri/src/commands/update.rs",
+      "kind": "hook",
+      "feature": "desktop update policy",
+      "reason": "Return the existing no-update replies before polling releases or building an updater for local and remote requests.",
+      "plan": "keep",
+      "planReason": "Keep the decision and replies in src-tauri/src/bac/ and guard all three entry points until this build has its own channel.",
+      "added": 12,
+      "removed": 0,
+      "digest": "f99bef85027681e90cab6cbe6cc3e739f212edee2aeea7a9a7d14975fd15f608",
+      "hooks": [
+        "update-check-native",
+        "update-install",
+        "update-check"
+      ]
+    },
+    {
       "path": "src-tauri/src/lib.rs",
       "kind": "hook",
-      "feature": "error log, archive paging, and Antigravity and Grok agents",
-      "reason": "Three crate-root/startup lines register transcript_file, install the logger and record startup failures. Two marked sites declare the module of the app's own command for the agents that run in their own programs and register that command.",
+      "feature": "error log, archive paging, desktop update policy, Antigravity and Grok agents",
+      "reason": "Three crate-root/startup lines register transcript_file, install the logger and record startup failures. Two marked sites declare the module of the app's own command for the agents that run in their own programs and register that command. The update policy module also gates plugin registration to prevent direct webview checks and installs.",
       "plan": "keep",
-      "planReason": "Retain minimal module/startup wiring; the command itself is in src-tauri/src/bac/commands_agents.rs. Add bac-hook markers to the three older lines in a later reviewed change.",
-      "added": 9,
-      "removed": 0,
-      "digest": "eef8677eb07a38fa2d8bb8f6d48cd4b567523b6b063d3b5322a01966f9d50d19",
+      "planReason": "Keep registration here and the command and policy in src-tauri/src/bac/. Add bac-hook markers to the three older lines in a later reviewed change.",
+      "added": 17,
+      "removed": 1,
+      "digest": "6aadc07b0cb0c451c6e5783b9a68f3755bc46db25c8dd433977e3e09c5f3b9bc",
       "hooks": [
         "agent-command",
-        "agent-command-handler"
+        "agent-command-handler",
+        "update-policy",
+        "update-plugin"
       ]
     },
     {
@@ -468,7 +501,7 @@
     },
     {
       "path": "renderer/src/bac/",
-      "feature": "Antigravity and Grok agents"
+      "feature": "desktop update policy, Antigravity and Grok agents"
     },
     {
       "path": "scripts/pm-server-package.py",
@@ -496,7 +529,7 @@
     },
     {
       "path": "src-tauri/src/bac/commands_agents.rs",
-      "feature": "Antigravity and Grok agents"
+      "feature": "desktop update policy, Antigravity and Grok agents"
     },
     {
       "path": "src-tauri/src/bac/commands_profile.rs",
@@ -513,6 +546,10 @@
     {
       "path": "src-tauri/src/bac/remote_server_tests.rs",
       "feature": "opt-in host contracts"
+    },
+    {
+      "path": "src-tauri/src/bac/updates.rs",
+      "feature": "desktop update policy"
     },
     {
       "path": "src-tauri/src/bac/window_registry.rs",

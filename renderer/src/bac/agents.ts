@@ -62,10 +62,14 @@ export interface AgentConversation {
   preview: string
 }
 
-type Operation = 'list' | 'configure' | 'sessions' | 'controls' | 'setControl'
+type Operation = 'list' | 'configure' | 'sessions' | 'controls' | 'setControl' | 'updatePolicy'
 
 const call = (op: Operation, params?: Record<string, unknown>): Promise<unknown> =>
   invoke<unknown>('bac_agents', { op, params: params ?? null })
+
+export async function updatesWithheld(): Promise<boolean> {
+  return (await call('updatePolicy')) !== null
+}
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)

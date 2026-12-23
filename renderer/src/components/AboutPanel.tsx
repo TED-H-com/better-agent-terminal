@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { host } from '../host-api'
+import { UpdateSection } from '../bac/UpdateSection'
 
 interface AboutPanelProps {
   onClose: () => void
@@ -29,6 +30,8 @@ export function AboutPanel({ onClose }: AboutPanelProps) {
             {t('about.description')}
           </p>
 
+          {/* bac-hook: about-updates */}
+          <UpdateSection />
           <div className="about-info">
             <div className="about-row">
               <span className="about-label">{t('about.author')}</span>

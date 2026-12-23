@@ -47,6 +47,10 @@ mod window_registry;
 #[cfg(any(feature = "desktop", test))]
 #[path = "bac/commands_agents.rs"]
 mod bac_agents_cmd;
+// bac-hook: update-policy
+#[cfg(any(feature = "desktop", test))]
+#[path = "bac/updates.rs"]
+mod bac_updates;
 
 // The command aliases, json helpers and tauri re-exports are only used by the
 // desktop shell entry (`run`/`app_builder`) and the Tauri-backed headless
@@ -209,13 +213,16 @@ fn app_builder(headless: bool) -> tauri::Builder<tauri::Wry> {
             app_cmd::handle_second_instance,
         ));
     }
+    // bac-hook: update-plugin
+    if bac_updates::WITHHELD_REASON.is_none() {
+        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    }
     builder
         .menu(app_menu::build)
         .on_menu_event(app_menu::handle_event)
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_notification::init())
         .manage(pty_cmd::PtyState::default())
         .manage(notification_cmd::NotificationState::default())

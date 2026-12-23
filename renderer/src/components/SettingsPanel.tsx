@@ -15,6 +15,7 @@ import { CODEX_MODELS } from '../utils/codex-models'
 import { LoginDialog } from './LoginDialog'
 import { formatAuthErrorMessage } from '../utils/error-message'
 import { AgentSettings } from '../bac/AgentSettings'
+import { UpdateSection } from '../bac/UpdateSection'
 
 interface SettingsPanelProps {
   onClose: () => void
@@ -682,6 +683,8 @@ export function SettingsPanel({ onClose, isRemoteProfile = false, remoteOrigin =
 
               <div className="settings-section">
                 <h3>{t('settings.updates')}</h3>
+                {/* bac-hook: settings-updates */}
+                <UpdateSection>
                 <div className="settings-group checkbox-group">
                   <label>
                     <input
@@ -731,6 +734,7 @@ export function SettingsPanel({ onClose, isRemoteProfile = false, remoteOrigin =
                     <span className="settings-inline-status settings-inline-error">⚠️ {updateState.message}</span>
                   )}
                 </div>
+                </UpdateSection>
               </div>
 
               <div className="settings-section">
