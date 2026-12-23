@@ -139,7 +139,8 @@ test('the confirmation says in English and Traditional Chinese exactly what allo
   for (const language of ['en', 'zh-TW', 'zh-CN', 'ja']) {
     const texts = locale(language)
     for (const key of ['share', 'shareConfirm', 'shareAllow', 'unshare', 'unshareNote',
-      'sharingOff', 'sharingShared', 'sharingServerStopped', 'sharingNotLoopback', 'sharingFailed']) {
+      'sharingOff', 'sharingShared', 'sharingServerStopped', 'sharingNotLoopback', 'sharingFailed',
+      'shareTailscale', 'shareNotStarted']) {
       assert.ok(texts[key] && texts[key] !== english[key] || language === 'en', language + ' ' + key)
     }
   }
@@ -169,46 +170,120 @@ test('nothing is asked of the app until the person confirms', async () => {
   assert.match(source, /className="dialog-btn cancel" onClick=\{\(\) => setConfirming\(null\)\}/)
 })
 
-test('allowing starts a stopped server the way Settings does, keeps a running one and then shares', async () => {
-  settingsStore.setRemoteServerPort(4321)
-  settingsStore.setRemoteServerBindInterface('all')
+// Saves the settings a test starts from, then forgets those calls.
+function saved(values: { port?: number, bindInterface?: 'localhost' | 'tailscale' | 'all' }) {
+  const settings = settingsStore.getSettings()
+  settings.remoteServerPort = values.port
+  settings.remoteServerBindInterface = values.bindInterface
   settingsStore.setRemoteServerAutoStart(false)
   bridge.forget()
+}
+
+// Whether any save turned on starting the server with the application.
+const savedWithStart = () => bridge.of('settings_save')
+  .some(call => JSON.parse(String(call.args.data)).remoteServerAutoStart === true)
+
+// The app answers `status` with the sharing as it is, and `share` with `onShare`.
+function appAnswers(onShare: DashboardReply['sharing']) {
+  bridge.answer('bac_dashboard', ({ op }: Record<string, unknown>) =>
+    op === 'share' ? { ...ready, sharing: onShare } : { ...ready, sharing: 'off' })
+}
+
+test('allowing starts a stopped server the way Settings does and turns on the start only once shared', async () => {
+  for (const [values, options] of [
+    [{ port: 4321, bindInterface: 'localhost' }, { port: 4321, bindInterface: 'localhost' }],
+    [{ port: 4321, bindInterface: 'all' }, { port: 4321, bindInterface: 'all' }],
+    [{}, { port: 9876, bindInterface: 'localhost' }],
+  ] as const) {
+    saved(values)
+    serverAnswers(false)
+    assert.deepEqual(await allowSharing(), shared)
+    assert.deepEqual(bridge.of('remote_start_server').map(call => call.args), [{ options }])
+    assert.deepEqual(bridge.order('remote_server_status', 'remote_start_server', 'bac_dashboard', 'settings_save'),
+      ['remote_server_status', 'remote_start_server', 'bac_dashboard', 'settings_save'])
+    assert.deepEqual(bridge.of('bac_dashboard').map(call => call.args), [{ op: 'share' }])
+    assert.equal(settingsStore.getSettings().remoteServerAutoStart, true)
+    assert.ok(savedWithStart())
+  }
+})
+
+test('a running server on any interface is never restarted and the app decides', async () => {
+  for (const bindInterface of ['localhost', 'all', 'tailscale'] as const) {
+    saved({ port: 4321, bindInterface })
+    serverAnswers(true)
+    appAnswers(bindInterface === 'tailscale' ? 'notLoopback' : 'shared')
+    const reply = await allowSharing()
+    assert.equal(reply.sharing, bindInterface === 'tailscale' ? 'notLoopback' : 'shared')
+    assert.deepEqual(bridge.order('remote_server_status', 'remote_start_server', 'remote_stop_server', 'bac_dashboard'),
+      ['remote_server_status', 'bac_dashboard'])
+    assert.equal(savedWithStart(), bindInterface !== 'tailscale')
+  }
+})
+
+test('every answer other than shared leaves the start setting as it was', async () => {
+  for (const sharing of ['failed', 'notLoopback', 'serverStopped', 'off'] as const) {
+    saved({ port: 4321, bindInterface: 'localhost' })
+    serverAnswers(true)
+    appAnswers(sharing)
+    assert.equal((await allowSharing()).sharing, sharing)
+    assert.equal(settingsStore.getSettings().remoteServerAutoStart, false, sharing)
+    assert.ok(!savedWithStart(), sharing)
+  }
+})
+
+test('a stopped server set to the Tailscale address is not started and nothing is shared', async () => {
+  saved({ port: 4321, bindInterface: 'tailscale' })
   serverAnswers(false)
-  assert.deepEqual(await allowSharing(), shared)
-  assert.equal(settingsStore.getSettings().remoteServerAutoStart, true)
-  assert.deepEqual(bridge.order('remote_server_status', 'remote_start_server', 'bac_dashboard'),
-    ['remote_server_status', 'remote_start_server', 'bac_dashboard'])
-  assert.deepEqual(bridge.of('remote_start_server')[0].args, { options: { port: 4321, bindInterface: 'all' } })
-  assert.deepEqual(bridge.of('bac_dashboard')[0].args, { op: 'share' })
-  const saves = bridge.of('settings_save')
-  const saved = JSON.parse(String(saves[saves.length - 1]?.args.data))
-  assert.equal(saved.remoteServerAutoStart, true)
-  assert.equal(saved.remoteServerPort, 4321)
-  assert.equal(saved.remoteServerBindInterface, 'all')
+  appAnswers('shared')
+  const reply = await allowSharing()
+  assert.deepEqual(bridge.order('remote_start_server', 'settings_save'), [])
+  assert.deepEqual(bridge.of('bac_dashboard').map(call => call.args), [{ op: 'status' }])
+  assert.equal(reply.sharing, 'off')
+  assert.equal(reply.notice, 'shareTailscale')
+  assert.equal(presentation(reply).notice, 'dashboard.shareTailscale')
+  assert.equal(settingsStore.getSettings().remoteServerAutoStart, false)
+})
 
-  // A running server is never restarted and its interface and port stay.
-  bridge.forget()
-  serverAnswers(true)
-  assert.deepEqual(await allowSharing(), shared)
-  assert.deepEqual(bridge.order('remote_server_status', 'remote_start_server', 'remote_stop_server', 'bac_dashboard'),
-    ['remote_server_status', 'bac_dashboard'])
-
-  // The Settings panel's defaults when nothing was saved.
-  const settings = settingsStore.getSettings()
-  settings.remoteServerPort = undefined
-  settings.remoteServerBindInterface = undefined
-  bridge.forget()
+test('a start that fails or throws ends there with its own notice', async () => {
+  for (const start of [() => ({ error: 'Address in use (os error 98) private detail' }), () => { throw new Error('private') }]) {
+    saved({ port: 4321, bindInterface: 'all' })
+    serverAnswers(false)
+    bridge.answer('remote_start_server', start)
+    appAnswers('shared')
+    const reply = await allowSharing()
+    assert.deepEqual(bridge.of('remote_start_server').length, 1)
+    assert.deepEqual(bridge.of('bac_dashboard').map(call => call.args), [{ op: 'status' }])
+    assert.deepEqual(bridge.order('settings_save'), [])
+    assert.equal(reply.sharing, 'off')
+    assert.equal(reply.notice, 'shareNotStarted')
+    assert.equal(presentation(reply).notice, 'dashboard.shareNotStarted')
+    assert.ok(!JSON.stringify(reply).includes('private'))
+  }
+  // A server whose status cannot be read is started like a stopped one.
+  saved({ port: 4321, bindInterface: 'all' })
   serverAnswers(false)
-  await allowSharing()
-  assert.deepEqual(bridge.of('remote_start_server')[0].args, { options: { port: 9876, bindInterface: 'localhost' } })
-
-  // A server that cannot be asked or started still ends with the app's own answer.
-  bridge.forget()
   bridge.answer('remote_server_status', () => { throw new Error('private') })
-  bridge.answer('bac_dashboard', { ...ready, sharing: 'failed' })
-  assert.equal((await allowSharing()).sharing, 'failed')
-  assert.deepEqual(bridge.order('remote_start_server', 'bac_dashboard'), ['bac_dashboard'])
+  assert.deepEqual(await allowSharing(), shared)
+  assert.deepEqual(bridge.order('remote_start_server', 'bac_dashboard'), ['remote_start_server', 'bac_dashboard'])
+})
+
+test('the notices of a refused sharing are the page\'s own and never accepted from the app', async () => {
+  for (const notice of ['shareTailscale', 'shareNotStarted']) {
+    bridge.forget()
+    bridge.answer('bac_dashboard', { ...ready, notice })
+    assert.equal((await dashboard('status')).notice, 'failed')
+  }
+  const english = locale('en')
+  assert.match(english.shareTailscale, /Tailscale/)
+  assert.match(english.shareTailscale, /Settings → Remote, choose localhost or All interfaces/)
+  assert.match(english.shareNotStarted, /could not be started/)
+  assert.match(english.shareNotStarted, /another program may be using its port/i)
+  assert.match(english.shareNotStarted, /Settings → Remote/)
+  const chinese = locale('zh-TW')
+  assert.match(chinese.shareTailscale, /Tailscale/)
+  assert.match(chinese.shareTailscale, /「設定 → 遠端」選擇 localhost 或 All interfaces/)
+  assert.match(chinese.shareNotStarted, /無法啟動/)
+  assert.match(chinese.shareNotStarted, /「設定 → 遠端」/)
 })
 
 test('stopping the sharing asks for nothing else and changes no setting', async () => {

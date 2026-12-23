@@ -38,10 +38,12 @@
     "sharingNotLoopback": "The application's server does not listen on this computer's loopback address, so nothing is shared. In Settings → Remote, choose localhost or All interfaces and start the server there.",
     "sharingFailed": "The files for the Connector could not be written or no longer match the server. Allow sharing again, or stop sharing.",
     "share": "Share with this computer's Connector…",
-    "shareConfirm": "When you allow sharing, the application's server starts each time the application starts, and the Connector on this computer can read the server's connection token from a file that only this account can read. Then choose This computer in the Dashboard's setup.",
+    "shareConfirm": "Once sharing is in effect, the application's server starts each time the application starts, and the Connector on this computer can read the server's connection token from a file that only this account can read. Then choose This computer in the Dashboard's setup.",
     "shareAllow": "Allow sharing",
     "unshare": "Stop sharing",
-    "unshareNote": "Stopping the sharing removes both files. The application's server keeps running; stop it in Settings → Remote."
+    "unshareNote": "Stopping the sharing removes both files. The application's server keeps running; stop it in Settings → Remote.",
+    "shareTailscale": "Nothing was started or shared: the application's server is set to listen on the Tailscale address, not on this computer's loopback address. In Settings → Remote, choose localhost or All interfaces and start the server there, then allow sharing again.",
+    "shareNotStarted": "Nothing was shared: the application's server could not be started. Another program may be using its port. Start the server in Settings → Remote, then allow sharing again."
   },
   "updates": {
     "withheld": "This build does not update itself. It is not an official Better Agent Terminal release, and installing an official release over it would remove what this build adds. Get a newer build from where you got this one."

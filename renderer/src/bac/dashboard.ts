@@ -30,6 +30,13 @@ const notices = {
   inProgress: 'dashboard.inProgress',
 } as const
 
+// Given by the page itself when it refuses to go on with the sharing; a reply of
+// the app never carries them.
+const refusals = {
+  shareTailscale: 'dashboard.shareTailscale',
+  shareNotStarted: 'dashboard.shareNotStarted',
+} as const
+
 const sharings = {
   off: 'dashboard.sharingOff',
   shared: 'dashboard.sharingShared',
@@ -44,7 +51,7 @@ export interface DashboardReply {
   program: string | null
   central: keyof typeof states
   window: boolean
-  notice: keyof typeof notices | null
+  notice: keyof typeof notices | keyof typeof refusals | null
   sharing: keyof typeof sharings
 }
 
@@ -77,25 +84,42 @@ export async function dashboard(op: DashboardOp): Promise<DashboardReply> {
   return { runtime: 'invalid', version: null, program: null, central: 'unknown', window: false, notice: 'failed', sharing: 'failed' }
 }
 
-// Runs only after the person has confirmed in the dialog. The setting that starts
-// the server with the application is upstream's own; a stopped server is started
-// the way the Settings panel starts it, with the saved port and interface and its
-// defaults. A running server is never restarted. Then the app writes the files.
+// Runs only after the person has confirmed in the dialog. A stopped server is
+// started the way the Settings panel starts it, with the saved port and interface
+// and its defaults; a running one is never restarted. Then the app writes the
+// files, and only when it answers that they are shared does upstream's own setting
+// start the server with the application from now on.
 export async function allowSharing(): Promise<DashboardReply> {
-  settingsStore.setRemoteServerAutoStart(true)
+  let running = false
   try {
-    const status = await host.remote.serverStatus() as { running?: unknown } | null
-    if (status?.running !== true) {
-      const settings = settingsStore.getSettings()
-      await host.remote.startServer({
-        port: settings.remoteServerPort || 9876,
-        bindInterface: settings.remoteServerBindInterface || 'localhost',
-      })
-    }
+    running = (await host.remote.serverStatus() as { running?: unknown } | null)?.running === true
   } catch {
-    // The reply says whether a server runs and what was shared.
+    // Started like a stopped server; a failed start ends below.
   }
-  return dashboard('share')
+  if (!running) {
+    const settings = settingsStore.getSettings()
+    const bindInterface = settings.remoteServerBindInterface || 'localhost'
+    // The page cannot know whether a Tailscale address exists. Without one the
+    // server would listen on the loopback address, but with one it would listen on
+    // the tailnet and nothing could be shared, so nothing is started at all.
+    if (bindInterface === 'tailscale') return refused('shareTailscale')
+    let started = false
+    try {
+      const result = await host.remote.startServer({ port: settings.remoteServerPort || 9876, bindInterface })
+      started = typeof result === 'object' && result !== null && !('error' in result)
+    } catch {
+      // The reason is not shown.
+    }
+    if (!started) return refused('shareNotStarted')
+  }
+  const reply = await dashboard('share')
+  if (reply.sharing === 'shared') settingsStore.setRemoteServerAutoStart(true)
+  return reply
+}
+
+// The sharing as the app sees it, with the reason the page did not go on.
+async function refused(notice: keyof typeof refusals): Promise<DashboardReply> {
+  return { ...await dashboard('status'), notice }
 }
 
 // Removes the two files; the server keeps running and no setting changes.
@@ -108,7 +132,7 @@ export function presentation(reply: DashboardReply) {
   return {
     runtime: runtimes[reply.runtime],
     central: states[reply.central],
-    notice: reply.notice && notices[reply.notice],
+    notice: reply.notice && { ...notices, ...refusals }[reply.notice],
     open: reply.window ? 'dashboard.focus' : 'dashboard.open',
     canOpen: reply.window || (available && reply.central !== 'stopped'),
     canStart: reply.runtime === 'ready',
