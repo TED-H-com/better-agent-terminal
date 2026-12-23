@@ -478,3 +478,168 @@ fn a_clients_frame_for_these_channels_has_no_args() {
         json!({"ok":true,"value":{}})
     );
 }
+
+const TURN_ID: &str = "batp-0123456789abcdef0123456789abcdef";
+
+fn claude_turn() -> Request {
+    Request::ClaudeTurn {
+        session_id: "t-1".into(),
+        client_message_id: "batc-op_1".into(),
+    }
+}
+
+#[test]
+fn a_claude_turn_is_asked_by_session_and_client_message() {
+    let channel = "bac:claude-turn";
+    assert_eq!(
+        parsed(
+            channel,
+            json!({"sessionId":"t-1","clientMessageId":"batc-op_1"})
+        ),
+        Ok(claude_turn())
+    );
+    let longest = "c".repeat(128);
+    assert_eq!(
+        parsed(
+            channel,
+            json!({"sessionId":"t-1","clientMessageId":longest})
+        ),
+        Ok(Request::ClaudeTurn {
+            session_id: "t-1".into(),
+            client_message_id: longest.clone()
+        })
+    );
+    assert_eq!(refused(channel, json!({})), "params.sessionId");
+    assert_eq!(
+        refused(channel, json!({"clientMessageId":"m"})),
+        "params.sessionId"
+    );
+    assert_eq!(
+        refused(channel, json!({"sessionId":"t-1"})),
+        "params.clientMessageId"
+    );
+    for bad in [
+        json!(""),
+        json!("a b"),
+        json!("a/b"),
+        json!("c".repeat(129)),
+        json!(7),
+        Value::Null,
+    ] {
+        assert_eq!(
+            refused(channel, json!({"sessionId":"t-1","clientMessageId":bad})),
+            "params.clientMessageId",
+            "{bad}"
+        );
+        assert_eq!(
+            refused(channel, json!({"sessionId":bad,"clientMessageId":"m"})),
+            "params.sessionId",
+            "{bad}"
+        );
+    }
+    assert_eq!(
+        refused(
+            channel,
+            json!({"sessionId":"t-1","clientMessageId":"m","turnId":TURN_ID})
+        ),
+        "params"
+    );
+}
+
+#[test]
+fn a_claude_turn_is_unknown_open_or_ended_and_nothing_else() {
+    let request = claude_turn();
+    for (answer, expected) in [
+        (json!({"state":"unknown"}), json!({"state":"unknown"})),
+        (
+            json!({"state":"open","turnId":TURN_ID}),
+            json!({"state":"open","turnId":TURN_ID}),
+        ),
+        (
+            json!({"state":"ended","turnId":TURN_ID,"reason":"completed","sdkSessionId":"s-1"}),
+            json!({"state":"ended","turnId":TURN_ID,"reason":"completed","sdkSessionId":"s-1"}),
+        ),
+        (
+            json!({"state":"ended","turnId":TURN_ID,"reason":"aborted","sdkSessionId":null}),
+            json!({"state":"ended","turnId":TURN_ID,"reason":"aborted","sdkSessionId":null}),
+        ),
+        // Only the named fields leave the host.
+        (
+            json!({"state":"open","turnId":TURN_ID,"owner":3,"clientMessageId":"m"}),
+            json!({"state":"open","turnId":TURN_ID}),
+        ),
+        (
+            json!({"state":"unknown","turnId":TURN_ID}),
+            json!({"state":"unknown"}),
+        ),
+    ] {
+        assert_eq!(
+            reply(HOST, &request, answer.clone()),
+            Ok(expected),
+            "{answer}"
+        );
+    }
+    for answer in [
+        Value::Null,
+        json!({}),
+        json!({"state":"running","turnId":TURN_ID}),
+        json!({"state":"open"}),
+        json!({"state":"open","turnId":"batp-0123456789ABCDEF0123456789abcdef"}),
+        json!({"state":"open","turnId":"batp-0123456789abcdef0123456789abcde"}),
+        json!({"state":"open","turnId":"batc-0123456789abcdef0123456789abcdef"}),
+        json!({"state":"ended","turnId":TURN_ID,"sdkSessionId":null}),
+        json!({"state":"ended","turnId":TURN_ID,"reason":7,"sdkSessionId":null}),
+        json!({"state":"ended","turnId":TURN_ID,"reason":"completed","sdkSessionId":7}),
+    ] {
+        assert_eq!(
+            reply(HOST, &request, answer.clone()),
+            Err(OperationError::Internal),
+            "{answer}"
+        );
+    }
+}
+
+#[test]
+fn hello_names_claude_turns_with_their_own_channel() {
+    assert_eq!(
+        CLAUDE_TURN_CHANNELS,
+        [("bac:claude-turn", "claudeTurnIds", CLAUDE_TURN_IDS_ENABLED)]
+    );
+    assert!(CLAUDE_TURN_IDS_ENABLED);
+    assert_eq!(hello_value(HOST)["features"]["claudeTurnIds"], true);
+    let channel = "bac:claude-turn";
+    let params = json!({"sessionId":"t-1","clientMessageId":"batc-op_1"});
+    let before = Connection::default().invoke(
+        true,
+        channel,
+        &frame(channel, params.clone()),
+        || panic!("identity is read by hello only"),
+        |_, _| panic!("ran before hello"),
+    );
+    assert_eq!(before, Error::NotOptedIn.reply());
+    let connection = negotiated();
+    let reply = connection.invoke(
+        true,
+        channel,
+        &frame(channel, params),
+        || panic!("identity is read by hello only"),
+        |host, request| {
+            assert_eq!(host, HOST);
+            assert_eq!(request, workspace::Request::Agents(claude_turn()));
+            Ok(json!({"state":"unknown"}))
+        },
+    );
+    assert_eq!(reply, json!({"ok":true,"value":{"state":"unknown"}}));
+    let refused = connection.invoke(
+        true,
+        channel,
+        &frame(channel, json!({"sessionId":"t-1","clientMessageId":""})),
+        || panic!("identity is read by hello only"),
+        |_, _| panic!("ran a request that does not parse"),
+    );
+    assert_eq!(
+        refused,
+        json!({"ok":false,"error":{"code":"INVALID_REQUEST","message":"Invalid BAC request",
+            "retryable":false,"details":{"field":"params.clientMessageId"}}})
+    );
+}

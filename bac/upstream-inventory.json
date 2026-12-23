@@ -49,13 +49,17 @@
     {
       "path": "node-sidecar/src/handlers/claude-send.mjs",
       "kind": "hook",
-      "feature": "PM producer",
-      "reason": "Five import/lifecycle lines reset input identity at reload and account for queued native inputs through finally.",
+      "feature": "PM producer, Claude turn identifiers",
+      "reason": "Five import/lifecycle lines reset input identity at reload and account for queued native inputs through finally. Two marked lines name the turn of a prompt when it is handed to the SDK: one import and one call right after live.push takes the prompt.",
       "plan": "keep",
-      "planReason": "Retain the smallest queue lifecycle hooks after moving input-state helpers to an own module; add bac-hook markers in a separately reviewed change.",
-      "added": 5,
+      "planReason": "Retain the smallest queue lifecycle hooks after moving input-state helpers to an own module; add bac-hook markers to the five lifecycle lines in a separately reviewed change. The Claude turn records stay in node-sidecar/src/bac/claude-turns.mjs.",
+      "added": 9,
       "removed": 0,
-      "digest": "3242809c2670b88e71641c1b9fd417b934ce7ee835cd9c5718dc1844209d1fef"
+      "digest": "bcc193babd10d110486a7cfd9ec9fe754c2537bb4b61131b2d15769740204e52",
+      "hooks": [
+        "claude-turn-import",
+        "claude-turn-handoff"
+      ]
     },
     {
       "path": "node-sidecar/src/handlers/codex.mjs",
@@ -67,6 +71,20 @@
       "added": 50,
       "removed": 22,
       "digest": "5b08029b3d74ab36b0b25b4d1864843c1349d9e8b983dffad7426ab4abc9744e"
+    },
+    {
+      "path": "node-sidecar/src/lib/protocol.mjs",
+      "kind": "hook",
+      "feature": "Claude turn identifiers",
+      "reason": "One marked list of observers that sendEvent tells about every event before it writes the event, so the Claude turn records see each claude:turn-end at the single emit function instead of at every emit site. The events themselves are unchanged.",
+      "plan": "keep",
+      "planReason": "Retain the single observer list; the records and their observer live in node-sidecar/src/bac/claude-turns.mjs.",
+      "added": 3,
+      "removed": 0,
+      "digest": "43c20f39cce8151b11f6d6b92ca87374e488ccb64242d8b7f283d11b801c748e",
+      "hooks": [
+        "event-observers"
+      ]
     },
     {
       "path": "node-sidecar/src/lib/state.mjs",

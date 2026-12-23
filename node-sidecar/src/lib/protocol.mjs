@@ -31,7 +31,10 @@ let _emitImpl = (name, params) => {
   writeMessage({ jsonrpc: '2.0', method: `event:${name}`, params: params ?? null })
 }
 
+// bac-hook: event-observers
+export const eventObservers = []
 export function sendEvent(name, params) {
+  for (const observe of eventObservers) observe(name, params ?? null)
   _emitImpl(name, params ?? null)
 }
 // Returns a restore() function that resets to the production impl.

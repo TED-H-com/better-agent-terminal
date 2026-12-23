@@ -152,6 +152,7 @@ fn channels() -> impl Iterator<Item = &'static (&'static str, &'static str, bool
     STAGE_A_CHANNELS
         .iter()
         .chain(crate::agents::AGENT_CHANNELS.iter())
+        .chain(crate::agents::CLAUDE_TURN_CHANNELS.iter())
 }
 
 pub fn hello_value(host: &str) -> Value {

@@ -2,6 +2,9 @@
 //! conversations one of them kept for a folder, and what a session lets its user choose.
 //! The host asks its own runtime and gives the answer to `reply`, which keeps the fields
 //! named here and nothing else. How an agent is started stays on the host.
+//!
+//! `bac:claude-turn` asks the same runtime for the turn of a prompt that was handed to
+//! Claude, by the session and the client message identifier the prompt was sent with.
 
 use crate::workspace::{valid_id, OperationError};
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
@@ -17,6 +20,10 @@ pub const AGENT_CHANNELS: [(&str, &str, bool); 4] = [
     ("bac:agent-controls", "agents", AGENTS_ENABLED),
     ("bac:agent-set-control", "agents", AGENTS_ENABLED),
 ];
+pub const CLAUDE_TURN_IDS_ENABLED: bool = true;
+/// The turn of a prompt handed to Claude is a feature of its own channel.
+pub const CLAUDE_TURN_CHANNELS: [(&str, &str, bool); 1] =
+    [("bac:claude-turn", "claudeTurnIds", CLAUDE_TURN_IDS_ENABLED)];
 pub const CWD_BYTES: usize = 4_096;
 pub const CONTROL_ID_BYTES: usize = 256;
 pub const CONTROL_VALUE_BYTES: usize = 1_024;
@@ -37,6 +44,10 @@ pub enum Request {
         session_id: String,
         control_id: String,
         value: String,
+    },
+    ClaudeTurn {
+        session_id: String,
+        client_message_id: String,
     },
 }
 
@@ -107,6 +118,12 @@ pub fn parse(
                 })
             })
         }
+        "bac:claude-turn" => only(params, &["sessionId", "clientMessageId"]).and_then(|()| {
+            Ok(Request::ClaudeTurn {
+                session_id: session_id()?,
+                client_message_id: id(params, "clientMessageId", "params.clientMessageId")?,
+            })
+        }),
         _ => return None,
     })
 }
@@ -195,6 +212,41 @@ struct ControlsReply<'a> {
     controls: Option<Controls>,
 }
 
+// The turn of a prompt handed to Claude: not known to the host, still open, or ended with
+// what the first terminal of the turn said.
+#[derive(Deserialize, Serialize)]
+#[serde(tag = "state", rename_all = "lowercase")]
+enum ClaudeTurn {
+    Unknown,
+    #[serde(rename_all = "camelCase")]
+    Open {
+        #[serde(deserialize_with = "turn_id")]
+        turn_id: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    Ended {
+        #[serde(deserialize_with = "turn_id")]
+        turn_id: String,
+        reason: String,
+        sdk_session_id: Option<String>,
+    },
+}
+
+// `batp-` and 32 lowercase hexadecimal digits.
+fn turn_id<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let id = String::deserialize(deserializer)?;
+    let digits = id.strip_prefix("batp-").unwrap_or_default();
+    if digits.len() == 32
+        && digits
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    {
+        Ok(id)
+    } else {
+        Err(serde::de::Error::custom("not a turn identifier"))
+    }
+}
+
 // A time that is not a whole number of milliseconds since 1970 is "not known".
 fn milliseconds<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u64, D::Error> {
     Ok(Value::deserialize(deserializer)?.as_u64().unwrap_or(0))
@@ -250,6 +302,7 @@ pub fn reply(host_id: &str, request: &Request, answer: Value) -> Result<Value, O
                 controls: read(answer)?,
             })
         }
+        Request::ClaudeTurn { .. } => serde_json::to_value(read::<ClaudeTurn>(answer)?),
     }
     .map_err(|_| OperationError::Internal)
 }

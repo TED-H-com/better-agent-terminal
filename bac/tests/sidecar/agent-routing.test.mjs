@@ -57,12 +57,12 @@ test('a call that is not for a session run here reaches the other handler at onc
   assert.deepEqual(calls.map(([side]) => side), ['elsewhere', 'here', 'elsewhere', 'here'])
 })
 
-test('the methods added for these agents have names that no channel of a remote client is turned into', () => {
+test('the methods added for these agents and for Claude turns have names that no channel of a remote client is turned into', () => {
   // A host turns the channel of a remote client into the name of a method: every ":" becomes ".",
   // and a "-" joins the words around it. No channel is turned into a name with a ":" in it, and a
   // channel that starts with "bac:" is answered by the host itself.
   const added = [...handlers.keys()].filter((method) => /^bac/i.test(method)).sort()
-  assert.deepEqual(added, ['bac:agents.configure', 'bac:agents.controls', 'bac:agents.list', 'bac:agents.sessions', 'bac:agents.setControl'])
+  assert.deepEqual(added, ['bac:agents.configure', 'bac:agents.controls', 'bac:agents.list', 'bac:agents.sessions', 'bac:agents.setControl', 'bac:claude.turn'])
 })
 
 test('a session id belongs to the agent it was last started with', async () => {

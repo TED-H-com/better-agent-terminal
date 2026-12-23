@@ -1,10 +1,13 @@
 // Puts the agents that run in their own programs (./agents.mjs) behind the sidecar's agent session
 // methods. A call for a session of one of them is answered by ./acp-runtime.mjs; every other call
-// reaches the handler that was registered for the method, with the same parameters.
+// reaches the handler that was registered for the method, with the same parameters. It also adds
+// the sidecar's own methods of the host's `bac:` channels, among them the turn of a prompt handed
+// to Claude (./claude-turns.mjs).
 
 import { handlers, registerHandler } from '../lib/protocol.mjs'
 import * as runtime from './acp-runtime.mjs'
 import { agentForPreset, configureAgent, listAgents } from './agents.mjs'
+import { claudeTurn } from './claude-turns.mjs'
 
 const owned = (params) => runtime.ownsSession(params?.sessionId)
 
@@ -93,5 +96,6 @@ export function installAgentRuntime() {
   registerHandler('bac:agents.sessions', async (params) => runtime.listSessions(params))
   registerHandler('bac:agents.controls', async (params) => runtime.controls(params))
   registerHandler('bac:agents.setControl', async (params) => runtime.setControl(params))
+  registerHandler('bac:claude.turn', async (params) => claudeTurn(params))
   installed = true
 }

@@ -349,6 +349,13 @@ fn agent_call(request: &agents::Request) -> (&'static str, Value) {
             "bac:agents.setControl",
             json!({ "sessionId": session_id, "id": control_id, "value": value }),
         ),
+        Request::ClaudeTurn {
+            session_id,
+            client_message_id,
+        } => (
+            "bac:claude.turn",
+            json!({ "sessionId": session_id, "clientMessageId": client_message_id }),
+        ),
     }
 }
 

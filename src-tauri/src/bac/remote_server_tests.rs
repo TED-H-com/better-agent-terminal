@@ -467,6 +467,116 @@ mod bac_tests {
         reconnect.close(None).unwrap();
     }
     #[test]
+    fn claude_turns_are_named_by_the_sidecar_for_a_client_that_said_hello() {
+        let Some((host, fake)) =
+            fake_sidecar_host("claude_turns_are_named_by_the_sidecar_for_a_client_that_said_hello")
+        else {
+            return;
+        };
+        // One client of the upstream protocol that never says hello, one that does.
+        let (mut plain, _, _) = connect(&host, true);
+        let (mut ws, _, _) = connect(&host, true);
+        assert_eq!(hello(&mut ws)["value"]["features"]["claudeTurnIds"], true);
+
+        let turn_id = "batp-0123456789abcdef0123456789abcdef";
+        let ask = json!({"channel":"bac:claude-turn",
+            "params":{"sessionId":"claude","clientMessageId":"batc-op_1"}});
+        let ended = json!({"state":"ended","turnId":turn_id,"reason":"completed",
+            "sdkSessionId":"conversation"});
+        let aborted =
+            json!({"state":"ended","turnId":turn_id,"reason":"aborted","sdkSessionId":null});
+        for (answer, value) in [
+            (json!({"state":"unknown"}), json!({"state":"unknown"})),
+            (
+                json!({"state":"open","turnId":turn_id,"clientMessageId":"batc-op_1","owner":1}),
+                json!({"state":"open","turnId":turn_id}),
+            ),
+            (ended.clone(), ended),
+            (aborted.clone(), aborted),
+        ] {
+            fake.answer("bac:claude.turn", answer);
+            assert_eq!(
+                invoke(&mut ws, ask.clone()),
+                json!({"ok":true,"value":value})
+            );
+        }
+        // The sidecar was asked under its own method name, with the same parameters.
+        let asked = json!({"method":"bac:claude.turn",
+            "params":{"sessionId":"claude","clientMessageId":"batc-op_1"}});
+        assert_eq!(
+            fake.call("fixture.calls"),
+            json!([asked, asked, asked, asked])
+        );
+
+        // What does not parse has the error of every channel and does not reach the sidecar.
+        for (params, field) in [
+            (json!({"sessionId":"claude"}), "params.clientMessageId"),
+            (
+                json!({"sessionId":"claude","clientMessageId":""}),
+                "params.clientMessageId",
+            ),
+            (
+                json!({"sessionId":"claude","clientMessageId":"m".repeat(129)}),
+                "params.clientMessageId",
+            ),
+            (
+                json!({"sessionId":"t 1","clientMessageId":"m"}),
+                "params.sessionId",
+            ),
+            (
+                json!({"sessionId":"claude","clientMessageId":"m","turnId":turn_id}),
+                "params",
+            ),
+            (json!([]), "params"),
+        ] {
+            assert_eq!(
+                invoke(
+                    &mut ws,
+                    json!({"channel":"bac:claude-turn","params":params})
+                ),
+                json!({"ok":false,"error":{"code":"INVALID_REQUEST",
+                    "message":"Invalid BAC request","retryable":false,
+                    "details":{"field":field}}}),
+                "{params}"
+            );
+        }
+        assert_eq!(fake.call("fixture.calls").as_array().unwrap().len(), 4);
+        // An answer of another shape is this host's failure; a failure of the sidecar has the
+        // fixed reply of the agent channels.
+        fake.answer(
+            "bac:claude.turn",
+            json!({"state":"open","turnId":"local-1"}),
+        );
+        assert_eq!(error(invoke(&mut ws, ask.clone())), "INTERNAL_ERROR");
+        fake.fail("bac:claude.turn", "sidecar: child exited");
+        assert_eq!(error(invoke(&mut ws, ask.clone())), "AGENT_REQUEST_FAILED");
+
+        // The Claude terminal is what the sidecar sent, for both clients.
+        let params = json!({"sessionId":"claude","payload":{
+            "reason":"completed","result":"done","sdkSessionId":"conversation"
+        }});
+        fake.call_with("fixture.turnEnd", params.clone());
+        let mut seen = Vec::new();
+        for socket in [&mut plain, &mut ws] {
+            loop {
+                let frame =
+                    decode_remote_text_frame(&socket.read().unwrap().into_text().unwrap()).unwrap();
+                if frame["type"] == "event" && frame["channel"] == "agent:turn-end" {
+                    assert_eq!(frame["params"], params);
+                    seen.push(frame);
+                    break;
+                }
+            }
+        }
+        assert_eq!(seen[0], seen[1]);
+        // The client that never said hello cannot ask, and nothing reaches the sidecar for it.
+        let calls = fake.call("fixture.calls").as_array().unwrap().len();
+        assert_eq!(error(invoke(&mut plain, ask)), "NOT_OPTED_IN");
+        assert_eq!(fake.call("fixture.calls").as_array().unwrap().len(), calls);
+        plain.close(None).unwrap();
+        ws.close(None).unwrap();
+    }
+    #[test]
     fn agent_channels_ask_the_sidecar_and_pass_on_the_named_fields_only() {
         let Some((host, fake)) =
             fake_sidecar_host("agent_channels_ask_the_sidecar_and_pass_on_the_named_fields_only")
@@ -915,7 +1025,7 @@ mod bac_tests {
             first["value"]["features"],
             json!({
                 "workspaceRead":true,"workspaceAddTerminal":true,"sessionLocate":true,"gitObserve":false,
-                "agents":true,"agentTurnIds":true
+                "agents":true,"agentTurnIds":true,"claudeTurnIds":true
             })
         );
         assert_eq!(
