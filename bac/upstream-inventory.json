@@ -399,13 +399,13 @@
     {
       "path": "src-tauri/src/lib.rs",
       "kind": "hook",
-      "feature": "error log, archive paging, desktop update policy, Antigravity and Grok agents, local Dashboard",
-      "reason": "Three crate-root/startup lines register transcript_file, install the logger and record startup failures. Two marked sites declare the module of the app's own command for the agents that run in their own programs and register that command. The update policy module also gates plugin registration to prevent direct webview checks and installs. The Dashboard module is shared by desktop and display-free tests. The GUI builder owns window events, state and the only generated handler, so it installs the Dashboard listener, command and caller guard.",
+      "feature": "error log, archive paging, desktop update policy, Antigravity and Grok agents, local Dashboard, connection sharing with the Connector on this computer",
+      "reason": "Three crate-root/startup lines register transcript_file, install the logger and record startup failures. Two marked sites declare the module of the app's own command for the agents that run in their own programs and register that command. The update policy module also gates plugin registration to prevent direct webview checks and installs. The Dashboard module is shared by desktop and display-free tests. The GUI builder owns window events, state and the only generated handler, so it installs the Dashboard listener, command and caller guard. One marked line declares the module that shares the server's connection with the Connector on this computer; the server and the Dashboard both call it, so it is declared at the crate root without a feature gate.",
       "plan": "keep",
       "planReason": "Keep registration here and the command and policy in src-tauri/src/bac/. Add bac-hook markers to the three older lines in a later reviewed change.",
-      "added": 27,
+      "added": 29,
       "removed": 3,
-      "digest": "be569d4193fd8855d38363a80890dc1b6eb0339fe43207deef4fbbc68cca84c7",
+      "digest": "edbb377111d8de951730e5c9a9306dc9475a9c1088f4d2aeafb872ceca55d493",
       "hooks": [
         "agent-command",
         "agent-command-handler",
@@ -414,7 +414,8 @@
         "dashboard-module",
         "dashboard-lifecycle",
         "dashboard-guard",
-        "dashboard-command"
+        "dashboard-command",
+        "local-host-module"
       ]
     },
     {
@@ -434,13 +435,13 @@
     {
       "path": "src-tauri/src/remote_server.rs",
       "kind": "legacy-patch",
-      "feature": "PM producer, archive transport and error log, opt-in host contracts",
-      "reason": "Server embeds PM routing, bounded transport/backpressure, logging and regression tests. Small marked hooks register and dispatch the opt-in host handshake without sidecar fallback.",
+      "feature": "PM producer, archive transport and error log, opt-in host contracts, connection sharing with the Connector on this computer",
+      "reason": "Server embeds PM routing, bounded transport/backpressure, logging and regression tests. Small marked hooks register and dispatch the opt-in host handshake without sidecar fallback. Two marked lines refresh the files shared with the Connector on this computer after a successful start and after a token rotation; both do nothing while the person does not share the connection.",
       "plan": "move-to-extension",
       "planReason": "Separate PM bac routing and logger hooks from generic transport fixes, offer the latter upstream, and retain only lifecycle calls after compatibility review.",
-      "added": 275,
+      "added": 279,
       "removed": 31,
-      "digest": "1c1b84142c2eebbb5101449d609f532e21115d5492c5f0d8966989f8d46ad24d",
+      "digest": "d33ac482e5f61ab9f7180f0ec144d68250764028ff251826d5c67cd33032727e",
       "hooks": [
         "host-module",
         "host-connection",
@@ -448,7 +449,9 @@
         "host-invoke-connection",
         "host-dispatch",
         "host-reply-id",
-        "host-fixture-tests"
+        "host-fixture-tests",
+        "local-host-start",
+        "local-host-rotation"
       ]
     },
     {
@@ -589,6 +592,14 @@
     {
       "path": "src-tauri/src/bac/dashboard/",
       "feature": "local Dashboard and central controls"
+    },
+    {
+      "path": "src-tauri/src/bac/local_host.rs",
+      "feature": "connection sharing with the Connector on this computer"
+    },
+    {
+      "path": "src-tauri/src/bac/local_host_tests.rs",
+      "feature": "connection sharing with the Connector on this computer"
     },
     {
       "path": "src-tauri/src/bac/remote_server.rs",

@@ -1655,3 +1655,192 @@ mod bac_tests {
         ws.close(None).unwrap();
     }
 }
+
+// The connection shared with the Connector on this computer, against a real server.
+mod local_host_sharing {
+    use super::*;
+    use crate::bac_local_host::{publish, state, Sharing};
+    use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+    use rustls::pki_types::{ServerName, UnixTime};
+    use rustls::{ClientConfig, ClientConnection, DigitallySignedStruct, SignatureScheme};
+
+    // Accepts any certificate during the handshake; the client compares the
+    // certificate with the descriptor's pin before it sends anything.
+    #[derive(Debug)]
+    struct PinnedLater;
+
+    impl ServerCertVerifier for PinnedLater {
+        fn verify_server_cert(
+            &self,
+            _: &CertificateDer<'_>,
+            _: &[CertificateDer<'_>],
+            _: &ServerName<'_>,
+            _: &[u8],
+            _: UnixTime,
+        ) -> Result<ServerCertVerified, rustls::Error> {
+            Ok(ServerCertVerified::assertion())
+        }
+        fn verify_tls12_signature(
+            &self,
+            _: &[u8],
+            _: &CertificateDer<'_>,
+            _: &DigitallySignedStruct,
+        ) -> Result<HandshakeSignatureValid, rustls::Error> {
+            Ok(HandshakeSignatureValid::assertion())
+        }
+        fn verify_tls13_signature(
+            &self,
+            _: &[u8],
+            _: &CertificateDer<'_>,
+            _: &DigitallySignedStruct,
+        ) -> Result<HandshakeSignatureValid, rustls::Error> {
+            Ok(HandshakeSignatureValid::assertion())
+        }
+        fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+            rustls::crypto::ring::default_provider()
+                .signature_verification_algorithms
+                .supported_schemes()
+        }
+    }
+
+    fn shared(host: &TestHost, name: &str) -> Vec<u8> {
+        fs::read(host.dir.join("bac").join(name)).unwrap()
+    }
+
+    fn shared_port(host: &TestHost) -> u16 {
+        let descriptor: Value = serde_json::from_slice(&shared(host, "local-host.json")).unwrap();
+        descriptor["url"]
+            .as_str()
+            .unwrap()
+            .strip_prefix("wss://127.0.0.1:")
+            .unwrap()
+            .parse()
+            .unwrap()
+    }
+
+    /// A client that knows only the two files: the address and the pin from the
+    /// descriptor, the token from the token file unless `token` replaces it.
+    /// Returns the server's answer to the authentication.
+    fn connect_shared(host: &TestHost, token: Option<&str>) -> Value {
+        let descriptor: Value = serde_json::from_slice(&shared(host, "local-host.json")).unwrap();
+        let url = descriptor["url"].as_str().unwrap().to_owned();
+        let port = shared_port(host);
+        let token = match token {
+            Some(token) => token.to_owned(),
+            None => String::from_utf8(shared(host, "local-host.token")).unwrap(),
+        };
+        let config = ClientConfig::builder()
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(PinnedLater))
+            .with_no_client_auth();
+        let mut tcp = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        tcp.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        tcp.set_write_timeout(Some(Duration::from_secs(5))).unwrap();
+        let mut tls =
+            ClientConnection::new(Arc::new(config), ServerName::try_from("127.0.0.1").unwrap())
+                .unwrap();
+        while tls.is_handshaking() {
+            tls.complete_io(&mut tcp).unwrap();
+        }
+        let received = tls.peer_certificates().unwrap()[0].as_ref().to_vec();
+        let pin: String = Sha256::digest(&received)
+            .iter()
+            .map(|b| format!("{b:02X}"))
+            .collect();
+        assert_eq!(
+            descriptor["fingerprint"], pin,
+            "the pin matches the certificate"
+        );
+        let mut ws = tungstenite::client(format!("{url}/"), StreamOwned::new(tls, tcp))
+            .unwrap()
+            .0;
+        let auth = json!({"type":"auth","id":"auth","token":token,"protocol":"bat-remote/v2"});
+        ws.send(Message::Text(auth.to_string().into())).unwrap();
+        loop {
+            let text = ws.read().unwrap().into_text().unwrap().to_string();
+            let value = decode_remote_text_frame(&text).unwrap();
+            if value["type"] == "auth-result" {
+                return value;
+            }
+        }
+    }
+
+    fn free_port_other_than(port: u16) -> u16 {
+        loop {
+            let free = TcpListener::bind(("127.0.0.1", 0))
+                .unwrap()
+                .local_addr()
+                .unwrap()
+                .port();
+            if free != port {
+                return free;
+            }
+        }
+    }
+
+    #[test]
+    fn a_client_that_knows_only_the_shared_files_is_accepted() {
+        let host = TestHost::new();
+        assert!(!host.dir.join("bac").exists(), "a start creates nothing");
+        let shared_state = publish(&host.dir, || host.server.connection_info());
+        assert_eq!(shared_state, Sharing::Shared);
+        assert_eq!(
+            shared_port(&host),
+            host.info["port"].as_u64().unwrap() as u16
+        );
+        let answer = connect_shared(&host, None);
+        assert_eq!(answer["result"], true, "{answer}");
+    }
+
+    #[test]
+    fn after_a_rotation_only_the_token_files_new_content_is_accepted() {
+        let host = TestHost::new();
+        host.server.rotate_token(&host.ctx).unwrap();
+        assert!(!host.dir.join("bac").exists(), "a rotation creates nothing");
+        assert_eq!(
+            publish(&host.dir, || host.server.connection_info()),
+            Sharing::Shared
+        );
+        let old = String::from_utf8(shared(&host, "local-host.token")).unwrap();
+        let descriptor = shared(&host, "local-host.json");
+        host.server.rotate_token(&host.ctx).unwrap();
+        let new = String::from_utf8(shared(&host, "local-host.token")).unwrap();
+        // Compared without printing either token.
+        assert!(new != old, "the token file changed");
+        assert!(new == host.server.connection_info().unwrap().token);
+        assert_eq!(shared(&host, "local-host.json"), descriptor);
+        assert_eq!(connect_shared(&host, Some(&old))["error"], "Invalid token");
+        let answer = connect_shared(&host, None);
+        assert_eq!(answer["result"], true, "{answer}");
+    }
+
+    #[test]
+    fn a_start_on_another_port_rewrites_the_descriptor() {
+        let host = TestHost::new();
+        assert_eq!(
+            publish(&host.dir, || host.server.connection_info()),
+            Sharing::Shared
+        );
+        let before = shared_port(&host);
+        assert!(host.server.stop());
+        assert_eq!(state(&host.dir, None), Sharing::ServerStopped);
+        let port = free_port_other_than(before);
+        host.server
+            .start(
+                host.ctx.clone(),
+                host.sidecar.clone(),
+                Some(json!({"port":port,"bindInterface":"localhost"})),
+            )
+            .unwrap();
+        assert_eq!(shared_port(&host), port);
+        let info = host.server.connection_info();
+        assert_eq!(state(&host.dir, info.as_ref()), Sharing::Shared);
+        let answer = connect_shared(&host, None);
+        assert_eq!(answer["result"], true, "{answer}");
+        // Stopping the sharing leaves the server running.
+        assert_eq!(crate::bac_local_host::remove(&host.dir), Sharing::Off);
+        assert!(host.server.connection_info().is_some());
+        assert!(!host.dir.join("bac/local-host.json").exists());
+        assert!(!host.dir.join("bac/local-host.token").exists());
+    }
+}

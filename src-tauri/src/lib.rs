@@ -54,6 +54,8 @@ mod bac_updates;
 // bac-hook: dashboard-module
 #[cfg(any(feature = "desktop", test))]
 #[path = "bac/dashboard/mod.rs"] mod bac_dashboard;
+// bac-hook: local-host-module
+#[path = "bac/local_host.rs"] mod bac_local_host;
 
 // The command aliases, json helpers and tauri re-exports are only used by the
 // desktop shell entry (`run`/`app_builder`) and the Tauri-backed headless
