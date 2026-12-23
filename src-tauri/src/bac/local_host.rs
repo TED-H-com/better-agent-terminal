@@ -112,24 +112,38 @@ fn owned(_meta: &fs::Metadata, _group_or_other: u32) -> bool {
     true
 }
 
-/// `<data>/bac`, a real directory of this account that nobody else can write
-/// to, created readable only by the person when `create` allows it.
+/// `<data>/bac`, the application's own folder: accepted, or made private first,
+/// by the one rule in `bac_host_contracts::folder`, and created readable only by
+/// the person when `create` allows it.
 fn directory(data: &Path, create: bool) -> io::Result<Option<PathBuf>> {
     let dir = data.join(DIRECTORY);
-    match fs::symlink_metadata(&dir) {
-        Ok(meta) if meta.file_type().is_dir() && owned(&meta, 0o022) => Ok(Some(dir)),
+    if usable(&dir)? {
+        return Ok(Some(dir));
+    }
+    if !create {
+        return Ok(None);
+    }
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    builder.create(&dir)?;
+    Ok(Some(dir))
+}
+
+#[cfg(unix)]
+fn usable(dir: &Path) -> io::Result<bool> {
+    bac_host_contracts::folder::settle(dir)
+}
+
+#[cfg(not(unix))]
+fn usable(dir: &Path) -> io::Result<bool> {
+    match fs::symlink_metadata(dir) {
+        Ok(meta) if meta.file_type().is_dir() => Ok(true),
         Ok(_) => Err(io::ErrorKind::PermissionDenied.into()),
-        Err(e) if e.kind() == io::ErrorKind::NotFound && create => {
-            let mut builder = fs::DirBuilder::new();
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::DirBuilderExt;
-                builder.mode(0o700);
-            }
-            builder.create(&dir)?;
-            Ok(Some(dir))
-        }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(e) => Err(e),
     }
 }

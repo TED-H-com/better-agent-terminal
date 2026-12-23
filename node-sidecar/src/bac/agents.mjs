@@ -185,7 +185,8 @@ export function configureAgent(id, value) {
   if (Object.keys(checked.settings).length) all[agent.id] = checked.settings
   else delete all[agent.id]
   const path = settingsPath()
-  mkdirSync(join(path, '..'), { recursive: true })
+  // The application's own folder also holds what the app starts and shares: private to this account.
+  mkdirSync(join(path, '..'), { recursive: true, mode: 0o700 })
   const temporary = `${path}.${process.pid}.tmp`
   writeFileSync(temporary, JSON.stringify({ schema: SETTINGS_SCHEMA, agents: all }, null, 2) + '\n', { mode: 0o600 })
   renameSync(temporary, path)

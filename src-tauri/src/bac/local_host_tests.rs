@@ -312,16 +312,69 @@ fn a_link_or_a_directory_in_place_of_a_file_fails_and_is_never_followed() {
 }
 
 #[cfg(unix)]
-#[test]
-fn a_directory_others_can_write_to_is_refused() {
+fn chmod(path: &Path, mode: u32) {
     use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn the_accounts_own_folder_that_others_can_write_to_is_made_private_and_used() {
+    for loose in [0o775, 0o777] {
+        // Writing: the folder exists, for example from the agents' settings.
+        let data = Data::new();
+        fs::create_dir(data.bac()).unwrap();
+        chmod(&data.bac(), loose);
+        assert_eq!(data.publish(running(4100)), Sharing::Shared, "{loose:o}");
+        assert_eq!(mode(&data.bac()), 0o700, "{loose:o}");
+        assert_eq!(mode(&data.descriptor()), 0o600);
+        // Reading: the state and the two hooks.
+        chmod(&data.bac(), loose);
+        assert_eq!(state(data.path(), Some(&running(4100))), Sharing::Shared);
+        assert_eq!(mode(&data.bac()), 0o700, "{loose:o}");
+        chmod(&data.bac(), loose);
+        refresh_after_rotation(data.path(), TOKEN_B).unwrap();
+        assert_eq!(mode(&data.bac()), 0o700, "{loose:o}");
+        assert_eq!(fs::read_to_string(data.token()).unwrap(), TOKEN_B);
+        chmod(&data.bac(), loose);
+        assert_eq!(remove(data.path()), Sharing::Off);
+        assert!(data.names().is_empty());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_that_is_private_enough_keeps_its_mode() {
     let data = Data::new();
     fs::create_dir(data.bac()).unwrap();
-    fs::set_permissions(data.bac(), fs::Permissions::from_mode(0o777)).unwrap();
+    chmod(&data.bac(), 0o755);
+    assert_eq!(data.publish(running(4100)), Sharing::Shared);
+    assert_eq!(state(data.path(), Some(&running(4100))), Sharing::Shared);
+    assert_eq!(mode(&data.bac()), 0o755);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_or_a_file_named_like_the_folder_stays_refused_and_the_target_keeps_its_mode() {
+    use std::os::unix::fs::symlink;
+    let outside = tempfile::tempdir().unwrap();
+    let elsewhere = outside.path().join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    chmod(&elsewhere, 0o775);
+    let data = Data::new();
+    symlink(&elsewhere, data.bac()).unwrap();
     assert_eq!(data.publish(running(4100)), Sharing::Failed);
-    assert!(data.names().is_empty());
-    // Stopping never needs to write there.
-    assert_eq!(remove(data.path()), Sharing::Off);
+    assert_eq!(remove(data.path()), Sharing::Failed);
+    assert_eq!(mode(&elsewhere), 0o775);
+    assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
+
+    let data = Data::new();
+    fs::write(data.bac(), "plain").unwrap();
+    chmod(&data.bac(), 0o664);
+    assert_eq!(data.publish(running(4100)), Sharing::Failed);
+    assert_eq!(remove(data.path()), Sharing::Failed);
+    assert_eq!(mode(&data.bac()), 0o664);
+    assert_eq!(fs::read_to_string(data.bac()).unwrap(), "plain");
 }
 
 #[test]

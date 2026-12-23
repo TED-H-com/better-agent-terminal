@@ -1617,3 +1617,73 @@ fn a_download_from_an_object_url_passes_navigation_only_after_sign_in() {
     assert!(!nav.allow(&Url::parse("http://127.0.0.1:31337/other").unwrap()));
     assert!(nav.download(BLOB));
 }
+
+#[cfg(unix)]
+fn set_mode(path: &std::path::Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[cfg(unix)]
+fn mode_of(path: &std::path::Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    fs::symlink_metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+#[cfg(unix)]
+#[test]
+fn the_accounts_own_folder_that_others_can_write_to_is_made_private_for_the_choice() {
+    for loose in [0o775, 0o777] {
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().join("bac");
+        fs::create_dir(&folder).unwrap();
+        // Reading with nothing saved yet.
+        set_mode(&folder, loose);
+        assert_eq!(choice::load(root.path()).unwrap(), None, "{loose:o}");
+        assert_eq!(mode_of(&folder), 0o700, "{loose:o}");
+        // Writing, then reading what was written.
+        set_mode(&folder, loose);
+        let program = root.path().join("batc");
+        choice::save(root.path(), program.clone()).unwrap();
+        assert_eq!(mode_of(&folder), 0o700, "{loose:o}");
+        set_mode(&folder, loose);
+        assert_eq!(choice::load(root.path()).unwrap(), Some(program));
+        assert_eq!(mode_of(&folder), 0o700, "{loose:o}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_choice_folder_that_is_private_enough_keeps_its_mode() {
+    let root = tempfile::tempdir().unwrap();
+    let folder = root.path().join("bac");
+    fs::create_dir(&folder).unwrap();
+    set_mode(&folder, 0o755);
+    choice::save(root.path(), root.path().join("batc")).unwrap();
+    assert!(choice::load(root.path()).unwrap().is_some());
+    assert_eq!(mode_of(&folder), 0o755);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_or_a_file_named_like_the_choice_folder_stays_refused() {
+    use std::os::unix::fs::symlink;
+    let outside = tempfile::tempdir().unwrap();
+    let elsewhere = outside.path().join("elsewhere");
+    fs::create_dir(&elsewhere).unwrap();
+    set_mode(&elsewhere, 0o775);
+    let root = tempfile::tempdir().unwrap();
+    symlink(&elsewhere, root.path().join("bac")).unwrap();
+    assert!(choice::load(root.path()).is_err());
+    assert!(choice::save(root.path(), root.path().join("batc")).is_err());
+    assert_eq!(mode_of(&elsewhere), 0o775);
+    assert_eq!(fs::read_dir(&elsewhere).unwrap().count(), 0);
+
+    let root = tempfile::tempdir().unwrap();
+    let plain = root.path().join("bac");
+    fs::write(&plain, "plain").unwrap();
+    set_mode(&plain, 0o664);
+    assert!(choice::load(root.path()).is_err());
+    assert!(choice::save(root.path(), root.path().join("batc")).is_err());
+    assert_eq!(mode_of(&plain), 0o664);
+}

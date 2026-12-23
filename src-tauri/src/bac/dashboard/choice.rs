@@ -39,10 +39,22 @@ fn inspect(path: &Path, directory: bool) -> io::Result<bool> {
     }
 }
 
+/// `<data>/bac`, the application's own folder: accepted, or made private first,
+/// by the one rule in `bac_host_contracts::folder`.
+#[cfg(unix)]
+fn folder(dir: &Path) -> io::Result<bool> {
+    bac_host_contracts::folder::settle(dir)
+}
+
+#[cfg(not(unix))]
+fn folder(dir: &Path) -> io::Result<bool> {
+    inspect(dir, true)
+}
+
 pub(super) fn load(data: &Path) -> io::Result<Option<PathBuf>> {
     let dir = data.join("bac");
     let path = dir.join("dashboard.json");
-    if !inspect(&dir, true)? || !inspect(&path, false)? {
+    if !folder(&dir)? || !inspect(&path, false)? {
         return Ok(None);
     }
     let file = fs::File::open(path)?;
@@ -59,7 +71,7 @@ pub(super) fn load(data: &Path) -> io::Result<Option<PathBuf>> {
 
 pub(super) fn save(data: &Path, program: PathBuf) -> io::Result<()> {
     let dir = data.join("bac");
-    if !inspect(&dir, true)? {
+    if !folder(&dir)? {
         let mut builder = fs::DirBuilder::new();
         #[cfg(unix)]
         {
@@ -69,7 +81,7 @@ pub(super) fn save(data: &Path, program: PathBuf) -> io::Result<()> {
         builder.create(&dir)?;
     }
     let path = dir.join("dashboard.json");
-    if !inspect(&dir, true)? {
+    if !folder(&dir)? {
         return Err(io::ErrorKind::NotFound.into());
     }
     inspect(&path, false)?;

@@ -9,6 +9,7 @@
     )
 )]
 pub mod agents;
+pub mod folder;
 pub mod identity;
 pub mod wire;
 pub mod workspace;
