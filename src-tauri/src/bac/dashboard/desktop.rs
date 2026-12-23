@@ -83,6 +83,11 @@ fn dashboards(app: &AppHandle) -> impl Iterator<Item = WebviewWindow> {
 }
 
 impl Windows for AppHandle {
+    fn connection(&self) -> Option<crate::remote_server::RemoteConnectionInfo> {
+        self.try_state::<crate::remote_server::RustRemoteServerState>()?
+            .connection_info()
+    }
+
     fn choose(&self) -> Result<Option<PathBuf>, ()> {
         self.dialog()
             .file()

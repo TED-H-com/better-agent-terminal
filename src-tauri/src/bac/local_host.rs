@@ -230,7 +230,7 @@ fn files() -> std::sync::MutexGuard<'static, ()> {
 }
 
 /// What the dialog shows, from the files and the running server's connection.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg_attr(not(any(feature = "desktop", test)), allow(dead_code))]
 pub(crate) fn state(data: &Path, info: Option<&RemoteConnectionInfo>) -> Sharing {
     match exists(&data.join(DIRECTORY)) {
         Ok(false) => return Sharing::Off,
@@ -260,7 +260,7 @@ pub(crate) fn state(data: &Path, info: Option<&RemoteConnectionInfo>) -> Sharing
 
 /// Writes both files for the running server, the token first. Only the
 /// person's confirmation in the Dashboard dialog calls this.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg_attr(not(any(feature = "desktop", test)), allow(dead_code))]
 pub(crate) fn publish(
     data: &Path,
     connection: impl Fn() -> Option<RemoteConnectionInfo>,
@@ -302,7 +302,7 @@ pub(crate) fn publish(
 
 /// Stops the sharing: the descriptor goes first, then the token file. Removing
 /// what does not exist succeeds. The server and the settings are left alone.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg_attr(not(any(feature = "desktop", test)), allow(dead_code))]
 pub(crate) fn remove(data: &Path) -> Sharing {
     let _files = files();
     let dir = data.join(DIRECTORY);

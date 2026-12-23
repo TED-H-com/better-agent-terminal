@@ -31,7 +31,17 @@
     "stillStopping": "中央服务仍在停止中。请稍后再次点击“启动”。",
     "newerData": "中央服务的数据需要新版 Connector 才能使用。",
     "failed": "无法确认结果。请重新检查。",
-    "inProgress": "另一项操作正在进行。请等操作完成后再检查。"
+    "inProgress": "另一项操作正在进行。请等操作完成后再检查。",
+    "sharingOff": "此应用程序的会话尚未分享给这台电脑上的 Connector。",
+    "sharingShared": "此应用程序的会话已分享给这台电脑上的 Connector。请在 Dashboard 的设置中选择“这台电脑”。",
+    "sharingServerStopped": "已允许分享，但应用程序的服务器已停止。请在“设置 → 远程”启动服务器，或重新启动应用程序。",
+    "sharingNotLoopback": "应用程序的服务器没有在这台电脑的本机回环地址上监听，因此没有分享任何内容。请在“设置 → 远程”选择 localhost 或 All interfaces，并在那里启动服务器。",
+    "sharingFailed": "无法写入提供给 Connector 的文件，或文件已与服务器不符。请重新允许分享，或停止分享。",
+    "share": "分享给这台电脑的 Connector…",
+    "shareConfirm": "允许分享后，应用程序的服务器会在每次启动应用程序时一并启动，并且这台电脑上的 Connector 可以从一个只有此账户能读取的文件中读取服务器的连接令牌。然后请在 Dashboard 的设置中选择“这台电脑”。",
+    "shareAllow": "允许分享",
+    "unshare": "停止分享",
+    "unshareNote": "停止分享会删除这两个文件。应用程序的服务器会继续运行；如需停止，请前往“设置 → 远程”。"
   },
   "updates": {
     "withheld": "这个版本不会自动更新。它不是 Better Agent Terminal 的官方发行版。安装官方版并覆盖此版本会移除此版本新增的功能。请从获取此版本的地方获取新版本。"

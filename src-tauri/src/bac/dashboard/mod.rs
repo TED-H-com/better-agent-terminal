@@ -10,6 +10,8 @@ mod tests;
 mod webview_tests;
 mod window;
 
+use crate::bac_local_host::{self as local_host, Sharing};
+use crate::remote_server::RemoteConnectionInfo;
 use launcher::{CommandName, Outcome};
 use reqwest::Url;
 use serde::Serialize;
@@ -26,6 +28,8 @@ enum Op {
     Start,
     Open,
     Stop,
+    Share,
+    Unshare,
 }
 
 fn request(body: &serde_json::Value) -> Result<Op, &'static str> {
@@ -40,6 +44,8 @@ fn request(body: &serde_json::Value) -> Result<Op, &'static str> {
         Some("start") => Ok(Op::Start),
         Some("open") => Ok(Op::Open),
         Some("stop") => Ok(Op::Stop),
+        Some("share") => Ok(Op::Share),
+        Some("unshare") => Ok(Op::Unshare),
         _ => Err("Invalid Dashboard request"),
     }
 }
@@ -86,9 +92,13 @@ pub(crate) struct Reply {
     central: Central,
     window: bool,
     notice: Option<Notice>,
+    /// Whether this application's server is shared with the Connector on this computer.
+    sharing: Sharing,
 }
 
 trait Windows {
+    /// The running server's connection, read the way every caller reads it.
+    fn connection(&self) -> Option<RemoteConnectionInfo>;
     fn choose(&self) -> Result<Option<PathBuf>, ()>;
     fn open(&self) -> bool;
     fn focus(&self) -> Result<(), ()>;
@@ -139,7 +149,19 @@ impl Controller {
             Op::Start => run(CommandName::Resume),
             Op::Open => run(CommandName::Browser),
             Op::Stop => run(CommandName::Stop),
+            // The two files only; the central, the server and the settings are left alone.
+            Op::Share => {
+                reply.sharing = local_host::publish(data, || windows.connection());
+                Ok(windows.open())
+            }
+            Op::Unshare => {
+                reply.sharing = local_host::remove(data);
+                Ok(windows.open())
+            }
         };
+        if !matches!(op, Op::Share | Op::Unshare) {
+            reply.sharing = local_host::state(data, windows.connection().as_ref());
+        }
         reply.window = match result {
             Ok(open) => open,
             Err(()) => {

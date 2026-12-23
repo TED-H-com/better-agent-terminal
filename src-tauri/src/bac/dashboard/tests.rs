@@ -9,7 +9,9 @@ use window::{blocked, entry, last_window, Navigation};
 
 #[test]
 fn only_one_known_operation_is_accepted() {
-    for name in ["status", "choose", "start", "open", "stop"] {
+    for name in [
+        "status", "choose", "start", "open", "stop", "share", "unshare",
+    ] {
         assert!(request(&json!({"op":name})).is_ok());
     }
     for body in [
@@ -20,6 +22,10 @@ fn only_one_known_operation_is_accepted() {
         json!({"op":"ensure"}),
         json!({"op":"stop","confirmed":true}),
         json!({"op":"choose","program":"other"}),
+        json!({"op":"share","port":9876}),
+        json!({"op":"unshare","confirmed":true}),
+        json!({"op":"Share"}),
+        json!({"op":"publish"}),
     ] {
         assert!(request(&body).is_err());
     }
@@ -373,6 +379,7 @@ fn a_plain_link_before_sign_in_has_finished_opens_nothing() {
 
 #[derive(Default)]
 struct Views {
+    server: RefCell<Option<RemoteConnectionInfo>>,
     pick: RefCell<Option<PathBuf>>,
     visible: Cell<bool>,
     fail: Cell<bool>,
@@ -382,6 +389,9 @@ struct Views {
 }
 
 impl Windows for Views {
+    fn connection(&self) -> Option<RemoteConnectionInfo> {
+        self.server.borrow().clone()
+    }
     fn choose(&self) -> Result<Option<PathBuf>, ()> {
         Ok(self.pick.take())
     }
@@ -442,6 +452,107 @@ fn a_refused_pick_reports_the_current_window_state() {
     view.visible.set(true);
     view.pick.replace(Some(dir.path().join("other")));
     assert!(app.act(dir.path(), &view, Op::Choose).window);
+}
+
+/// A fixed test value with the server's token shape.
+const TEST_TOKEN: &str = "0123456789abcdef0123456789abcdef";
+
+fn server(bound_host: &str) -> RemoteConnectionInfo {
+    RemoteConnectionInfo {
+        port: 4100,
+        token: TEST_TOKEN.into(),
+        fingerprint: ["AB"; 32].join(":"),
+        bound_host: bound_host.into(),
+    }
+}
+
+fn shared_files(data: &Path) -> Vec<String> {
+    let mut names: Vec<_> = fs::read_dir(data.join("bac"))
+        .map(|entries| {
+            entries
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .filter(|name| name.starts_with("local-host"))
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+#[test]
+fn every_reply_says_whether_the_sessions_are_shared() {
+    let reply = serde_json::to_value(Reply::default()).unwrap();
+    let mut keys: Vec<_> = reply.as_object().unwrap().keys().cloned().collect();
+    keys.sort();
+    assert_eq!(
+        keys,
+        ["central", "notice", "program", "runtime", "sharing", "version", "window"]
+    );
+    assert_eq!(reply["sharing"], "off");
+}
+
+#[test]
+fn only_the_share_operation_writes_the_files_and_unshare_leaves_the_server() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path();
+    let app = Controller::default();
+    let view = Views::default();
+    view.server.replace(Some(server("127.0.0.1")));
+    for op in [Op::Status, Op::Start, Op::Open, Op::Stop, Op::Unshare] {
+        assert_eq!(app.act(data, &view, op).sharing, Sharing::Off);
+        assert!(shared_files(data).is_empty(), "nothing is written");
+    }
+    let reply = app.act(data, &view, Op::Share);
+    assert_eq!(reply.sharing, Sharing::Shared);
+    assert_eq!(reply.notice, None);
+    assert_eq!(shared_files(data), ["local-host.json", "local-host.token"]);
+    assert_eq!(app.act(data, &view, Op::Status).sharing, Sharing::Shared);
+    view.server.replace(None);
+    assert_eq!(
+        app.act(data, &view, Op::Status).sharing,
+        Sharing::ServerStopped
+    );
+    view.server.replace(Some(server("127.0.0.1")));
+    let reply = app.act(data, &view, Op::Unshare);
+    assert_eq!(reply.sharing, Sharing::Off);
+    assert!(shared_files(data).is_empty());
+    assert!(view.server.borrow().is_some(), "the server keeps running");
+    assert_eq!(app.act(data, &view, Op::Unshare).sharing, Sharing::Off);
+}
+
+#[test]
+fn a_server_away_from_the_loopback_address_is_not_shared() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = Controller::default();
+    let view = Views::default();
+    view.server.replace(Some(server("100.101.102.103")));
+    let reply = app.act(dir.path(), &view, Op::Share);
+    assert_eq!(reply.sharing, Sharing::NotLoopback);
+    assert!(!dir.path().join("bac").exists());
+    // Without a running server nothing can be described.
+    view.server.replace(None);
+    assert_eq!(
+        app.act(dir.path(), &view, Op::Share).sharing,
+        Sharing::Failed
+    );
+    assert!(!dir.path().join("bac").exists());
+}
+
+#[test]
+fn sharing_waits_for_another_action_like_every_operation() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = Controller::default();
+    let view = Views::default();
+    view.server.replace(Some(server("127.0.0.1")));
+    let held = app.sequence.lock().unwrap();
+    let reply = app.act(dir.path(), &view, Op::Share);
+    assert_eq!(reply.notice, Some(Notice::InProgress));
+    assert!(!dir.path().join("bac").exists());
+    drop(held);
+    assert_eq!(
+        app.act(dir.path(), &view, Op::Share).sharing,
+        Sharing::Shared
+    );
 }
 
 #[cfg(unix)]
@@ -519,7 +630,7 @@ mod process {
                     .as_object()
                     .unwrap()
                     .len(),
-                6
+                7
             );
             reply
         }
@@ -704,7 +815,8 @@ mod process {
         assert_eq!(
             serde_json::to_value(rig.act(Op::Status)).unwrap(),
             json!({
-                "runtime":"unset","version":null,"program":null,"central":"unknown","window":false,"notice":null
+                "runtime":"unset","version":null,"program":null,"central":"unknown","window":false,"notice":null,
+                "sharing":"off"
             })
         );
     }
@@ -1368,7 +1480,10 @@ fn a_copy_that_fails_leaves_nothing_in_downloads_or_staging() {
     });
     assert_eq!(done, Some(download::Done::Failed("report.json".into())));
     assert_eq!(tried.into_inner(), [rig.folder().join("report.json")]);
-    assert!(listing(&rig.folder()).is_empty(), "nothing is left in Downloads");
+    assert!(
+        listing(&rig.folder()).is_empty(),
+        "nothing is left in Downloads"
+    );
     assert!(rig.stages().is_empty(), "the staging directory is empty");
 }
 

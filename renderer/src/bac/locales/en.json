@@ -31,7 +31,17 @@
     "stillStopping": "The central is still stopping. Try Start again later.",
     "newerData": "The central’s data requires a newer Connector version.",
     "failed": "The result is uncertain. Check again.",
-    "inProgress": "Another action is in progress. Check again when it finishes."
+    "inProgress": "Another action is in progress. Check again when it finishes.",
+    "sharingOff": "This application's sessions are not shared with the Connector on this computer.",
+    "sharingShared": "This application's sessions are shared with the Connector on this computer. In the Dashboard's setup, choose This computer.",
+    "sharingServerStopped": "Sharing is allowed, but the application's server is stopped. Start it in Settings → Remote, or restart the application.",
+    "sharingNotLoopback": "The application's server does not listen on this computer's loopback address, so nothing is shared. In Settings → Remote, choose localhost or All interfaces and start the server there.",
+    "sharingFailed": "The files for the Connector could not be written or no longer match the server. Allow sharing again, or stop sharing.",
+    "share": "Share with this computer's Connector…",
+    "shareConfirm": "When you allow sharing, the application's server starts each time the application starts, and the Connector on this computer can read the server's connection token from a file that only this account can read. Then choose This computer in the Dashboard's setup.",
+    "shareAllow": "Allow sharing",
+    "unshare": "Stop sharing",
+    "unshareNote": "Stopping the sharing removes both files. The application's server keeps running; stop it in Settings → Remote."
   },
   "updates": {
     "withheld": "This build does not update itself. It is not an official Better Agent Terminal release, and installing an official release over it would remove what this build adds. Get a newer build from where you got this one."
