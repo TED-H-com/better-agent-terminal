@@ -43,6 +43,10 @@ mod remote_tool_preview;
 mod sidecar;
 #[cfg(feature = "desktop")]
 mod window_registry;
+// bac-hook: agent-command
+#[cfg(feature = "desktop")]
+#[path = "bac/commands_agents.rs"]
+mod bac_agents_cmd;
 
 // The command aliases, json helpers and tauri re-exports are only used by the
 // desktop shell entry (`run`/`app_builder`) and the Tauri-backed headless
@@ -486,6 +490,8 @@ fn app_builder(headless: bool) -> tauri::Builder<tauri::Wry> {
             claude_usage::agent_usage_snapshot,
             claude_usage::agent_usage_peek,
             agent_cmd::agent_latency_samples,
+            // bac-hook: agent-command-handler
+            bac_agents_cmd::bac_agents,
             worker_buffer_cmd::worker_buffer_init,
             worker_buffer_cmd::worker_buffer_append,
             worker_buffer_cmd::worker_buffer_read_all,

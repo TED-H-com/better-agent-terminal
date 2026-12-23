@@ -1055,6 +1055,8 @@ export function controls(params) {
     agent: agentInfoOf(record),
     revision: record.controlsRevision,
     controls: record.controls.map(({ via: _via, ...control }) => control),
+    // A client that looks at a running session asks for them here: the event is not sent twice.
+    commands: record.commands,
     images: record.capabilities.promptCapabilities?.image === true,
   }
 }

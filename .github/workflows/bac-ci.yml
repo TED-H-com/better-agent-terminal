@@ -37,6 +37,10 @@ jobs:
         run: node --test bac/tools/tests/*.test.mjs
       - name: Test the agent runtime against a scripted agent
         run: node --test bac/tests/sidecar/*.test.mjs
+      - name: Test the agent screens against a stand-in for the app
+        run: |
+          pnpm exec tsc --noEmit --pretty false -p bac/tests/renderer
+          pnpm exec tsx --test bac/tests/renderer/*.test.ts
       - name: Check security floor and local backport provenance
         run: node bac/tools/check-security-floor.mjs
       - name: Require the offline verification baseline to be the recorded upstream base

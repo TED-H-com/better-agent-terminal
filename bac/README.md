@@ -22,11 +22,22 @@ node bac/tools/check-security-floor.mjs
 python3 scripts/verify-vendored-glib.py
 node --test bac/tools/tests/*.test.mjs
 node --test bac/tests/sidecar/*.test.mjs
+pnpm exec tsc --noEmit --pretty false -p bac/tests/renderer
+pnpm exec tsx --test bac/tests/renderer/*.test.ts
 ```
 
 The inventory rejects unlisted differences, stale entries, changed diff digests, hook-marker inconsistencies and own-path collisions. It checks staged and unstaged content. `--update` refreshes counts and digests only for existing entries; review every resulting change.
 
 The tests in `bac/tests/sidecar/` run the sidecar's runtime for the agents that work through their own programs against a scripted agent. They start no installed agent and need no account.
+
+The tests in `bac/tests/renderer/` run the page's side of those agents against a stand-in for the app: what the page knows of the agents a host offers, how a terminal gets its session, the timeline, the settings form and the texts in the app's four languages. They start no app and no agent.
+
+`bac/tests/browser/agent-screens.mjs` runs the screens of those agents from end to end: the built page in a browser, the sidecar's runtime behind it and the scripted agent in place of the real programs. It follows a terminal from the menu to its session, a turn with a tool call and a question, the stop, the restart, the earlier conversations, the settings and the close, in any of the app's languages. The app does not depend on a browser driver, so this check is run by hand and is not part of CI. It needs the built page and a Playwright package with its Chromium from elsewhere:
+
+```sh
+pnpm run compile
+BAC_PLAYWRIGHT=/path/to/node_modules/playwright node bac/tests/browser/agent-screens.mjs zh-TW
+```
 
 The four basic rejection cases are an edit to an uninventoried upstream file, an inventoried file restored to upstream, an unacknowledged edit to an inventoried file, and a resolved dependency below its enforced floor. Tests cover each case; none can be accepted by silently adding an inventory reason.
 

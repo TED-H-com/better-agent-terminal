@@ -14,6 +14,7 @@ import { CLAUDE_BUILTIN_MODELS } from '../utils/claude-model-presets'
 import { CODEX_MODELS } from '../utils/codex-models'
 import { LoginDialog } from './LoginDialog'
 import { formatAuthErrorMessage } from '../utils/error-message'
+import { AgentSettings } from '../bac/AgentSettings'
 
 interface SettingsPanelProps {
   onClose: () => void
@@ -1298,6 +1299,8 @@ Reference: https://github.com/ind-igo/cx`
                   })()}
                 </div>
               </div>
+              {/* bac-hook: agent-settings */}
+              <AgentSettings />
             </>
           )}
 

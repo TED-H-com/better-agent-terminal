@@ -1,0 +1,97 @@
+{
+  "panel": {
+    "opening": "Starting {{name}}",
+    "empty": "Nothing has been said in this conversation yet.",
+    "notLoaded": "The earlier conversation could not be loaded, so {{name}} started a new one.",
+    "waitingStart": "Starting {{name}}",
+    "waitingReply": "Waiting for {{name}}",
+    "placeholder": "Message {{name}}… (Enter sends, Shift+Enter starts a new line, / lists commands)",
+    "placeholderRunning": "{{name}} is working. A message sent now is answered next. Esc stops the turn.",
+    "placeholderClosed": "{{name}} is not running.",
+    "send": "Send",
+    "stop": "Stop the turn",
+    "showEarlier": "Show {{count}} earlier rows",
+    "thinking": "Thinking",
+    "in": "IN",
+    "out": "OUT",
+    "at": "AT",
+    "newFile": "new file",
+    "diffInPart": "Only part of this change is shown.",
+    "sending": "sending",
+    "notSent": "not sent"
+  },
+  "failure": {
+    "title": "{{name}} is not running",
+    "titleUnknown": "This agent is not available here",
+    "not_offered": "The host of this window does not offer this agent. For now it runs on this computer only, so a window of a remote profile cannot start it.",
+    "agent_not_found": "{{name}} is not installed where this host looks for it. Install it, or set its program in Settings → Agent.",
+    "sign_in_required": "{{name}} is not signed in on this host. Run this in a terminal there, then try again:",
+    "folder_not_found": "The folder of this session is not on this host.",
+    "model_not_offered": "The model chosen for this terminal is not one that {{name}} offers.",
+    "worktree_failed": "The git worktree for this session could not be made, so nothing was started.",
+    "start_failed": "{{name}} could not be started.",
+    "agent_failed": "{{name}} stopped with an error.",
+    "retry": "Try again",
+    "useOwnModel": "Use the agent's own model"
+  },
+  "permission": {
+    "title": "{{name}} asks before it goes on",
+    "refuse": "Refuse and end the turn",
+    "hint": "Press the number of a choice, or click it. Esc stops the turn.",
+    "waiting": "{{count}} more waiting",
+    "failed": "The answer was not taken: {{error}}"
+  },
+  "mode": {
+    "title": "What {{name}} may do without asking: {{mode}}. Click to change.",
+    "default": "Ask",
+    "acceptEdits": "Accept edits",
+    "bypassPermissions": "Allow all",
+    "dontAsk": "Refuse all"
+  },
+  "controls": {
+    "failed": "{{name}} did not take the change: {{error}}"
+  },
+  "conversations": {
+    "open": "conversations",
+    "openTitle": "Earlier conversations of {{name}} in this folder",
+    "title": "Earlier conversations in this folder",
+    "loading": "Reading the list…",
+    "empty": "No earlier conversation was found.",
+    "failed": "The list could not be read: {{error}}",
+    "new": "Start a new conversation",
+    "current": "shown now",
+    "close": "Close",
+    "untitled": "(no title)"
+  },
+  "status": {
+    "context": "context {{used}} / {{size}}",
+    "tokens": "{{input}} in · {{output}} out"
+  },
+  "images": {
+    "remove": "Remove the image",
+    "notTaken": "{{name}} does not take images.",
+    "failed": "The image could not be read."
+  },
+  "settings": {
+    "title": "Antigravity and Grok agents",
+    "intro": "These agents run as their own programs on this computer, each with its own sign-in. A terminal of theirs is added from the same menu as the other agents.",
+    "notOffered": "The host of this window does not offer these agents. For now they run on this computer only, so they cannot be set up from a window of a remote profile.",
+    "found": "Found at {{path}}",
+    "missing": "“{{command}}” was not found on this computer.",
+    "changed": "changed",
+    "command": "Program",
+    "commandHint": "A program name or a full path. The default is {{default}}.",
+    "args": "Arguments",
+    "argsHint": "Separated by spaces. Put quotes around an argument that has a space in it. The default is {{default}}.",
+    "env": "Environment variables",
+    "envHint": "One NAME=value per line, given to this agent's program only. A key written here is kept as plain text in the app's data folder.",
+    "save": "Save",
+    "saved": "Saved",
+    "useDefaults": "Use the defaults",
+    "check": "Check again",
+    "signIn": "To sign in, run “{{command}}” in a terminal on this computer.",
+    "argsError": "A quote in the arguments is not closed.",
+    "envError": "Line {{line}} of the environment variables is not NAME=value, or names a variable a second time.",
+    "saveFailed": "The settings were not saved: {{error}}"
+  }
+}

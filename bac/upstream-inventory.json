@@ -138,6 +138,67 @@
       "digest": "33d1564e967a5aeeee75992d92974a2b35ac70c085cbeede12031d5f3afc6da0"
     },
     {
+      "path": "renderer/src/components/MainPanel.tsx",
+      "kind": "hook",
+      "feature": "Antigravity and Grok agents",
+      "reason": "Marked lines load the panel of these agents, mark their terminals and give them an arm of their own before the panel of the agents the app runs itself; one existing line now also counts them among the terminals that have no shell.",
+      "plan": "keep",
+      "planReason": "Retain the four sites; the panel and everything it shows stay in renderer/src/bac/.",
+      "added": 19,
+      "removed": 1,
+      "digest": "f70c0b1262d34a55fc710ee3561bd11fef4af15909407be102486be2f31d4500",
+      "hooks": [
+        "agent-panel-load",
+        "agent-panel-kind",
+        "agent-panel"
+      ]
+    },
+    {
+      "path": "renderer/src/components/SettingsPanel.tsx",
+      "kind": "hook",
+      "feature": "Antigravity and Grok agents",
+      "reason": "One marked line at the end of the agent tab shows the settings section of these agents.",
+      "plan": "keep",
+      "planReason": "Retain the single line; the section is a component in renderer/src/bac/.",
+      "added": 3,
+      "removed": 0,
+      "digest": "e603bae30336d5a102b70513e976dab8df5dcbea82d4062fb2ae83da577ee81a",
+      "hooks": [
+        "agent-settings"
+      ]
+    },
+    {
+      "path": "renderer/src/components/WorkspaceView.tsx",
+      "kind": "hook",
+      "feature": "Antigravity and Grok agents",
+      "reason": "Marked lines keep a terminal of these agents from getting a shell, add the presets a host offers to the session types it supports, end the session when the terminal is closed and hand a restart to the panel.",
+      "plan": "keep",
+      "planReason": "Retain the four calls; what they do is in renderer/src/bac/agents.ts and is tested there.",
+      "added": 10,
+      "removed": 0,
+      "digest": "4ad0c5792ba0be973f8adf3e23793002a248471bf84f87bd89fd76ad56c20813",
+      "hooks": [
+        "agent-no-pty",
+        "agent-offered-presets",
+        "agent-close",
+        "agent-restart"
+      ]
+    },
+    {
+      "path": "renderer/src/types/agent-presets.ts",
+      "kind": "hook",
+      "feature": "Antigravity and Grok agents",
+      "reason": "One marked line adds the presets of these agents to the list of presets, so a saved terminal keeps its preset and its name.",
+      "plan": "keep",
+      "planReason": "Retain the single spread; the presets are listed in renderer/src/bac/agent-presets.ts and the preset id type is left as upstream has it.",
+      "added": 4,
+      "removed": 0,
+      "digest": "4211ff6c2634e8dc06e5c93b52b527f6d76ca3ae663537f1b6d2363e740aaa95",
+      "hooks": [
+        "agent-presets"
+      ]
+    },
+    {
       "path": "src-tauri/Cargo.lock",
       "kind": "dependency",
       "feature": "security patches, PM producer and error log",
@@ -260,13 +321,17 @@
     {
       "path": "src-tauri/src/lib.rs",
       "kind": "hook",
-      "feature": "error log and archive paging",
-      "reason": "Three crate-root/startup lines register transcript_file, install the logger and record startup failures.",
+      "feature": "error log, archive paging, and Antigravity and Grok agents",
+      "reason": "Three crate-root/startup lines register transcript_file, install the logger and record startup failures. Two marked sites declare the module of the app's own command for the agents that run in their own programs and register that command.",
       "plan": "keep",
-      "planReason": "Retain minimal module/startup wiring and add bac-hook markers in a later reviewed change.",
-      "added": 3,
+      "planReason": "Retain minimal module/startup wiring; the command itself is in src-tauri/src/bac/commands_agents.rs. Add bac-hook markers to the three older lines in a later reviewed change.",
+      "added": 9,
       "removed": 0,
-      "digest": "f94dd9ab17106180125a40eafccc7fa69ebc12fabe920055dfd35e0af3aa614d"
+      "digest": "f9572cd9b2914e57a685968551687971235b4490fe187deff12b2fc15c8e73f9",
+      "hooks": [
+        "agent-command",
+        "agent-command-handler"
+      ]
     },
     {
       "path": "src-tauri/src/remote_server.rs",
@@ -388,6 +453,10 @@
       "feature": "archive paging"
     },
     {
+      "path": "renderer/src/bac/",
+      "feature": "Antigravity and Grok agents"
+    },
+    {
       "path": "scripts/pm-server-package.py",
       "feature": "PM producer"
     },
@@ -410,6 +479,10 @@
     {
       "path": "src-tauri/src/bac/catalog.rs",
       "feature": "read-only workspace contracts"
+    },
+    {
+      "path": "src-tauri/src/bac/commands_agents.rs",
+      "feature": "Antigravity and Grok agents"
     },
     {
       "path": "src-tauri/src/bac/commands_profile.rs",

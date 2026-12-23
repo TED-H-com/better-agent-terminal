@@ -47,6 +47,7 @@ test('a started session reports the agent and what it offers', async () => {
         { value: 'code', name: 'Code', description: 'Edit files and run commands' },
       ] },
     ],
+    commands: [],
     images: true,
   })
   assert.deepEqual(await call('claude.getSupportedModels', { sessionId }), [

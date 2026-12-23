@@ -155,6 +155,7 @@ test('how an agent is started can be set, is kept in the data directory and can 
       args: [fakeAgentPath],
       defaultCommand: 'agy',
       defaultArgs: ['acp'],
+      env: agent.launcher.env,
       path: process.execPath,
       available: true,
       custom: true,
@@ -182,7 +183,7 @@ test('how an agent is started can be set, is kept in the data directory and can 
     assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { schema: 1, agents: { agy: settings } })
 
     const back = (await call('bac:agents.configure', { id: 'agy', settings: {} })).find((item) => item.id === 'agy')
-    assert.deepEqual([back.command, back.args, back.custom], ['agy', ['acp'], false])
+    assert.deepEqual([back.command, back.args, back.env, back.custom], ['agy', ['acp'], {}, false])
     assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { schema: 1, agents: {} })
 
     // A settings file this version did not write is not used.

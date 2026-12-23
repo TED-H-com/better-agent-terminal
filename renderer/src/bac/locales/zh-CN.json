@@ -1,0 +1,97 @@
+{
+  "panel": {
+    "opening": "正在启动 {{name}}",
+    "empty": "这段对话还没有任何内容。",
+    "notLoaded": "先前的对话无法载入，{{name}} 已开始新的对话。",
+    "waitingStart": "正在启动 {{name}}",
+    "waitingReply": "等待 {{name}} 回应",
+    "placeholder": "发消息给 {{name}}…（Enter 发送，Shift+Enter 换行，/ 列出命令）",
+    "placeholderRunning": "{{name}} 正在工作。现在发送的消息会排在下一个回答，按 Esc 可停止这一轮。",
+    "placeholderClosed": "{{name}} 没有在运行。",
+    "send": "发送",
+    "stop": "停止这一轮",
+    "showEarlier": "显示更早的 {{count}} 行",
+    "thinking": "思考中",
+    "in": "输入",
+    "out": "输出",
+    "at": "位置",
+    "newFile": "新文件",
+    "diffInPart": "这项更改只显示了一部分。",
+    "sending": "发送中",
+    "notSent": "未发送"
+  },
+  "failure": {
+    "title": "{{name}} 没有在运行",
+    "titleUnknown": "这里无法使用这个 Agent",
+    "not_offered": "这个窗口的主机不提供这个 Agent。目前它只能在这台电脑上运行，所以远程配置文件的窗口无法启动它。",
+    "agent_not_found": "这台主机找不到 {{name}} 的程序。请先安装，或到“设置 → Agent”指定它的程序。",
+    "sign_in_required": "{{name}} 在这台主机上尚未登录。请在那里的终端运行下面的命令，然后再试一次：",
+    "folder_not_found": "这个会话的文件夹不在这台主机上。",
+    "model_not_offered": "这个终端选用的模型不在 {{name}} 提供的列表里。",
+    "worktree_failed": "无法为这个会话创建 git worktree，所以没有启动任何东西。",
+    "start_failed": "无法启动 {{name}}。",
+    "agent_failed": "{{name}} 因错误而停止。",
+    "retry": "再试一次",
+    "useOwnModel": "改用 Agent 自己的模型"
+  },
+  "permission": {
+    "title": "{{name}} 在继续之前先询问",
+    "refuse": "拒绝并结束这一轮",
+    "hint": "按选项的数字，或直接点击。按 Esc 可停止这一轮。",
+    "waiting": "还有 {{count}} 个在等待",
+    "failed": "答复没有被接受：{{error}}"
+  },
+  "mode": {
+    "title": "{{name}} 不必询问就能做的事：{{mode}}。点击可切换。",
+    "default": "先询问",
+    "acceptEdits": "接受编辑",
+    "bypassPermissions": "全部允许",
+    "dontAsk": "全部拒绝"
+  },
+  "controls": {
+    "failed": "{{name}} 没有接受这项更改：{{error}}"
+  },
+  "conversations": {
+    "open": "对话",
+    "openTitle": "{{name}} 在这个文件夹里先前的对话",
+    "title": "这个文件夹里先前的对话",
+    "loading": "正在读取列表…",
+    "empty": "找不到先前的对话。",
+    "failed": "无法读取列表：{{error}}",
+    "new": "开始新的对话",
+    "current": "当前显示",
+    "close": "关闭",
+    "untitled": "（没有标题）"
+  },
+  "status": {
+    "context": "context {{used}} / {{size}}",
+    "tokens": "输入 {{input}} · 输出 {{output}}"
+  },
+  "images": {
+    "remove": "移除图片",
+    "notTaken": "{{name}} 不接受图片。",
+    "failed": "无法读取这张图片。"
+  },
+  "settings": {
+    "title": "Antigravity 与 Grok Agent",
+    "intro": "这些 Agent 各自以自己的程序在这台电脑上运行，登录状态也各自独立。添加它们的终端和添加其他 Agent 用的是同一个菜单。",
+    "notOffered": "这个窗口的主机不提供这些 Agent。目前它们只能在这台电脑上运行，所以无法从远程配置文件的窗口设置。",
+    "found": "位于 {{path}}",
+    "missing": "在这台电脑上找不到“{{command}}”。",
+    "changed": "已更改",
+    "command": "程序",
+    "commandHint": "程序名称或完整路径。默认是 {{default}}。",
+    "args": "参数",
+    "argsHint": "以空格分隔；含有空格的参数请用引号括起来。默认是 {{default}}。",
+    "env": "环境变量",
+    "envHint": "每行一个 NAME=value，只会交给这个 Agent 的程序。写在这里的密钥会以纯文本保存在 app 的数据文件夹里。",
+    "save": "保存",
+    "saved": "已保存",
+    "useDefaults": "恢复默认值",
+    "check": "重新检查",
+    "signIn": "要登录，请在这台电脑的终端运行“{{command}}”。",
+    "argsError": "参数里有引号没有结束。",
+    "envError": "环境变量的第 {{line}} 行不是 NAME=value，或变量名称重复了。",
+    "saveFailed": "设置没有保存：{{error}}"
+  }
+}

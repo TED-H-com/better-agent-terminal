@@ -164,6 +164,9 @@ export function listAgents() {
       args: resolved.args,
       defaultCommand: agent.command,
       defaultArgs: [...agent.args],
+      // The settings screen shows and sends back everything that is stored, so nothing is lost
+      // when only one field is changed there.
+      env: { ...resolved.env },
       path: resolved.path,
       available: resolved.path !== null,
       custom: resolved.custom,

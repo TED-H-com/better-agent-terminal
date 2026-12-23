@@ -99,6 +99,19 @@ test('a choice the agent changes by itself is shown', async () => {
   assert.equal((await call('bac:agents.controls', { sessionId })).revision, before + 1)
 })
 
+test('the commands an agent published are told to a client that asks later', async () => {
+  const agent = fake()
+  const sessionId = await started(agent)
+  assert.deepEqual((await call('bac:agents.controls', { sessionId })).commands, [])
+
+  const { events } = await turn(sessionId, 'commands\nsay:ok')
+  const published = named(events, 'claude:commands').at(-1).commands
+  assert.equal(published.length, 2)
+  assert.deepEqual((await call('bac:agents.controls', { sessionId })).commands, published)
+  // What a choice answers with is the same list.
+  assert.deepEqual((await call('bac:agents.setControl', { sessionId, id: 'mode', value: 'code' })).commands, published)
+})
+
 test('the choices of a conversation that is loaded again are the ones it was left with', async () => {
   const agent = fake()
   const sessionId = await started(agent)
