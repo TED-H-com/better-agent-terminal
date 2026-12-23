@@ -2,10 +2,14 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { bridge } from './bridge.ts'
+import i18next from '../../../renderer/src/i18n.ts'
 import {
   allowSharing, dashboard, presentation, stopSharing, type DashboardReply,
 } from '../../../renderer/src/bac/dashboard.ts'
+import { DashboardSharing } from '../../../renderer/src/bac/DashboardSharing.tsx'
 import { settingsStore } from '../../../renderer/src/stores/settings-store.ts'
 
 const ready: DashboardReply = {
@@ -102,19 +106,41 @@ const locale = (language: string) => JSON.parse(readFileSync(
 test('every state of the sharing has its own text and offers only what can change it', () => {
   const english = locale('en')
   const seen = new Set<string>()
-  for (const sharing of ['off', 'shared', 'serverStopped', 'notLoopback', 'failed'] as const) {
+  for (const sharing of ['off', 'shared', 'serverStopped', 'notLoopback', 'failed', 'unsupported'] as const) {
     const view = presentation({ ...ready, sharing })
     assert.equal(view.sharing, 'dashboard.sharing' + sharing[0].toUpperCase() + sharing.slice(1))
     assert.ok(english[view.sharing.slice('dashboard.'.length)], view.sharing)
     seen.add(view.sharing)
-    assert.equal(view.canShare, sharing !== 'shared')
-    assert.equal(view.canUnshare, sharing !== 'off')
+    assert.equal(view.canShare, sharing !== 'shared' && sharing !== 'unsupported')
+    assert.equal(view.canUnshare, sharing !== 'off' && sharing !== 'unsupported')
     // The central's own controls do not depend on the sharing.
     const { sharing: _s, canShare: _a, canUnshare: _b, ...rest } = view
     const { sharing: _t, canShare: _c, canUnshare: _d, ...base } = presentation(ready)
     assert.deepEqual(rest, base)
   }
-  assert.equal(seen.size, 5)
+  assert.equal(seen.size, 6)
+})
+
+const sharingPart = (reply: DashboardReply) => renderToStaticMarkup(createElement(DashboardSharing, {
+  view: presentation(reply), waiting: false, onShare: () => {}, onUnshare: () => {},
+}))
+
+test('where sharing is not available the dialog says so and offers no button', async () => {
+  const unsupported: DashboardReply = { ...ready, sharing: 'unsupported' }
+  bridge.answer('bac_dashboard', unsupported)
+  assert.deepEqual(await dashboard('status'), unsupported)
+  for (const [language, sentence] of [
+    ['en', 'Sharing with the Connector on this computer is not available on Windows yet.'],
+    ['zh-TW', 'Windows 上尚未開放與這台電腦上的 Connector 共用。'],
+  ] as const) {
+    await i18next.changeLanguage(language)
+    assert.equal(sharingPart(unsupported), `<div class="bac-dashboard-share"><p>${sentence}</p></div>`, language)
+  }
+  await i18next.changeLanguage('en')
+  // Every other state keeps both buttons.
+  for (const sharing of ['off', 'shared', 'serverStopped', 'notLoopback', 'failed'] as const) {
+    assert.equal(sharingPart({ ...ready, sharing }).match(/<button /g)?.length, 2, sharing)
+  }
 })
 
 test('the confirmation says in English and Traditional Chinese exactly what allowing does', () => {
@@ -140,7 +166,7 @@ test('the confirmation says in English and Traditional Chinese exactly what allo
     const texts = locale(language)
     for (const key of ['share', 'shareConfirm', 'shareAllow', 'unshare', 'unshareNote',
       'sharingOff', 'sharingShared', 'sharingServerStopped', 'sharingNotLoopback', 'sharingFailed',
-      'shareTailscale', 'shareNotStarted']) {
+      'shareTailscale', 'shareNotStarted', 'sharingUnsupported']) {
       assert.ok(texts[key] && texts[key] !== english[key] || language === 'en', language + ' ' + key)
     }
   }
@@ -166,7 +192,9 @@ test('nothing is asked of the app until the person confirms', async () => {
   const source = readFileSync(path.resolve(__dirname, '../../../renderer/src/bac/DashboardControl.tsx'), 'utf8')
   assert.equal(source.match(/allowSharing/g)?.length, 2, 'imported once and run only by the confirm button')
   assert.match(source, /onClick=\{\(\) => void run\(allowSharing\)\}>\{t\('dashboard\.shareAllow'\)\}/)
-  assert.match(source, /onClick=\{\(\) => setConfirming\('share'\)\}>\{t\('dashboard\.share'\)\}/)
+  assert.match(source, /onShare=\{\(\) => setConfirming\('share'\)\}/)
+  const sharing = readFileSync(path.resolve(__dirname, '../../../renderer/src/bac/DashboardSharing.tsx'), 'utf8')
+  assert.match(sharing, /onClick=\{onShare\}>\{t\('dashboard\.share'\)\}/)
   assert.match(source, /className="dialog-btn cancel" onClick=\{\(\) => setConfirming\(null\)\}/)
 })
 

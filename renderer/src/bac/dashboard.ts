@@ -43,6 +43,7 @@ const sharings = {
   serverStopped: 'dashboard.sharingServerStopped',
   notLoopback: 'dashboard.sharingNotLoopback',
   failed: 'dashboard.sharingFailed',
+  unsupported: 'dashboard.sharingUnsupported',
 } as const
 
 export interface DashboardReply {
@@ -138,7 +139,8 @@ export function presentation(reply: DashboardReply) {
     canStart: reply.runtime === 'ready',
     canStop: available && reply.central !== 'stopped',
     sharing: sharings[reply.sharing],
-    canShare: reply.sharing !== 'shared',
-    canUnshare: reply.sharing !== 'off',
+    // Where sharing is not available on this system, neither is offered.
+    canShare: reply.sharing !== 'shared' && reply.sharing !== 'unsupported',
+    canUnshare: reply.sharing !== 'off' && reply.sharing !== 'unsupported',
   } as const
 }

@@ -8,6 +8,9 @@
 //! Dashboard dialog creates it; the server's start and token rotation refresh
 //! the files only while it exists. Every fact comes from the running server's
 //! connection; the server's own token and certificate files are never read.
+//!
+//! Only Unix systems share: elsewhere nothing is written, refreshed or shown as
+//! shared (see `unavailable`).
 use crate::host_context::HostContext;
 use crate::remote_server::{RemoteConnectionInfo, RustRemoteServerState};
 use serde::Serialize;
@@ -47,6 +50,8 @@ pub(crate) enum Sharing {
     NotLoopback,
     /// The files cannot be written, read or do not match the running server.
     Failed,
+    /// Sharing is not available on this system.
+    Unsupported,
 }
 
 #[derive(Serialize)]
@@ -74,6 +79,17 @@ pub(crate) fn pin(fingerprint: &str) -> Option<String> {
 /// loopback address. Any other address, such as a Tailscale one, does not.
 fn loopback(bound_host: &str) -> bool {
     matches!(bound_host, "127.0.0.1" | "0.0.0.0")
+}
+
+/// The state to report instead of the files' one where sharing is not
+/// available. The files must be readable by the person alone, and only Unix
+/// modes make them so here. On Windows they would inherit the data
+/// directory's access list, which the Connector's reader refuses and which may
+/// let other accounts read the token. So outside Unix nothing is written or
+/// refreshed and the dialog says that sharing is not available; files that
+/// exist can still be removed.
+fn unavailable(unix: bool) -> Option<Sharing> {
+    (!unix).then_some(Sharing::Unsupported)
 }
 
 /// 8 to 4096 printable ASCII characters without whitespace.
@@ -246,6 +262,9 @@ fn files() -> std::sync::MutexGuard<'static, ()> {
 /// What the dialog shows, from the files and the running server's connection.
 #[cfg_attr(not(any(feature = "desktop", test)), allow(dead_code))]
 pub(crate) fn state(data: &Path, info: Option<&RemoteConnectionInfo>) -> Sharing {
+    if let Some(sharing) = unavailable(cfg!(unix)) {
+        return sharing;
+    }
     match exists(&data.join(DIRECTORY)) {
         Ok(false) => return Sharing::Off,
         Ok(true) => {}
@@ -279,6 +298,9 @@ pub(crate) fn publish(
     data: &Path,
     connection: impl Fn() -> Option<RemoteConnectionInfo>,
 ) -> Sharing {
+    if let Some(sharing) = unavailable(cfg!(unix)) {
+        return sharing;
+    }
     for _ in 0..ATTEMPTS {
         let Some(info) = connection() else {
             // Nothing to describe: keep what exists and report it.
@@ -316,6 +338,7 @@ pub(crate) fn publish(
 
 /// Stops the sharing: the descriptor goes first, then the token file. Removing
 /// what does not exist succeeds. The server and the settings are left alone.
+/// This runs on every system, so files that exist can always be removed.
 #[cfg_attr(not(any(feature = "desktop", test)), allow(dead_code))]
 pub(crate) fn remove(data: &Path) -> Sharing {
     let _files = files();
@@ -330,7 +353,7 @@ pub(crate) fn remove(data: &Path) -> Sharing {
         Err(e) => Err(e),
     };
     match removed {
-        Ok(()) => Sharing::Off,
+        Ok(()) => unavailable(cfg!(unix)).unwrap_or(Sharing::Off),
         Err(_) => Sharing::Failed,
     }
 }
@@ -339,6 +362,9 @@ pub(crate) fn remove(data: &Path) -> Sharing {
 /// the descriptor when the server listens on the loopback address. Otherwise
 /// the descriptor is left as it is.
 fn refresh_after_start(data: &Path, info: &RemoteConnectionInfo) -> io::Result<()> {
+    if unavailable(cfg!(unix)).is_some() {
+        return Ok(());
+    }
     let _files = files();
     if !exists(&data.join(DIRECTORY))? {
         return Ok(());
@@ -361,6 +387,9 @@ fn refresh_after_start(data: &Path, info: &RemoteConnectionInfo) -> io::Result<(
 // The headless server never rotates its token.
 #[cfg_attr(not(feature = "desktop"), allow(dead_code))]
 fn refresh_after_rotation(data: &Path, token: &str) -> io::Result<()> {
+    if unavailable(cfg!(unix)).is_some() {
+        return Ok(());
+    }
     let _files = files();
     if !exists(&data.join(DIRECTORY))? {
         return Ok(());

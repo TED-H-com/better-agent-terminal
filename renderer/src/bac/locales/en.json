@@ -43,7 +43,8 @@
     "unshare": "Stop sharing",
     "unshareNote": "Stopping the sharing removes both files. The application's server keeps running; stop it in Settings → Remote.",
     "shareTailscale": "Nothing was started or shared: the application's server is set to listen on the Tailscale address, not on this computer's loopback address. In Settings → Remote, choose localhost or All interfaces and start the server there, then allow sharing again.",
-    "shareNotStarted": "Nothing was shared: the application's server could not be started. Another program may be using its port. Start the server in Settings → Remote, then allow sharing again."
+    "shareNotStarted": "Nothing was shared: the application's server could not be started. Another program may be using its port. Start the server in Settings → Remote, then allow sharing again.",
+    "sharingUnsupported": "Sharing with the Connector on this computer is not available on Windows yet."
   },
   "updates": {
     "withheld": "This build does not update itself. It is not an official Better Agent Terminal release, and installing an official release over it would remove what this build adds. Get a newer build from where you got this one."

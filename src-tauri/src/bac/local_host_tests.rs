@@ -513,3 +513,48 @@ fn the_state_is_sent_as_one_of_five_names() {
         serde_json::json!(["off", "shared", "serverStopped", "notLoopback", "failed"])
     );
 }
+
+#[test]
+fn sharing_is_not_available_outside_unix() {
+    // Unix modes make both files readable by the person alone: everything goes
+    // on to the files as before.
+    assert_eq!(unavailable(true), None);
+    // Elsewhere the files would inherit the data directory's access list:
+    // nothing is written or refreshed, and the dialog says so.
+    assert_eq!(unavailable(false), Some(Sharing::Unsupported));
+    assert_eq!(
+        serde_json::to_value(Sharing::Unsupported).unwrap(),
+        serde_json::json!("unsupported")
+    );
+}
+
+// The decision for other platforms cannot run here, so check that every
+// function that writes or reports the files asks for it first, and that a
+// removal still runs before it is asked.
+#[test]
+fn every_function_that_writes_or_reports_the_files_asks_the_platform_first() {
+    let source = include_str!("local_host.rs").replace("\r\n", "\n");
+    let body = |function: &str| {
+        let (_, after) = source.split_once(function).expect(function);
+        let (_, body) = after.split_once(" {\n").expect(function);
+        body.split("\n}\n").next().unwrap_or_default().to_owned()
+    };
+    for function in [
+        "pub(crate) fn state(",
+        "pub(crate) fn publish(",
+        "fn refresh_after_start(",
+        "fn refresh_after_rotation(",
+    ] {
+        let body = body(function);
+        let first = body.trim_start().lines().next().unwrap_or_default();
+        assert!(
+            first.starts_with("if ") && first.contains("unavailable(cfg!(unix))"),
+            "{function} {first}"
+        );
+    }
+    let remove = body("pub(crate) fn remove(");
+    let (removal, answer) = remove
+        .split_once("unavailable(cfg!(unix))")
+        .expect("remove");
+    assert!(removal.contains("remove_entry(&dir, DESCRIPTOR)") && answer.contains("Sharing::Off"));
+}

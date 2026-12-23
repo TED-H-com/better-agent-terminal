@@ -2,6 +2,7 @@ import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isTauri } from '../host-api'
 import { allowSharing, dashboard, presentation, stopSharing, type DashboardOp, type DashboardReply } from './dashboard'
+import { DashboardSharing } from './DashboardSharing'
 import { BAC_NAMESPACE } from './i18n'
 import './dashboard.css'
 
@@ -69,16 +70,8 @@ export function DashboardControl() {
                 {reply.program && <p>{t('dashboard.program')}<code>{reply.program}</code></p>}
                 <strong>{t(view.central)}</strong>
                 {view.notice && !waiting && <p role="alert">{t(view.notice)}</p>}
-                <div className="bac-dashboard-share">
-                  <p>{t(view.sharing)}</p>
-                  {view.canUnshare && <p>{t('dashboard.unshareNote')}</p>}
-                  <div className="dialog-actions">
-                    <button className="dialog-btn secondary" disabled={waiting || !view.canShare}
-                      onClick={() => setConfirming('share')}>{t('dashboard.share')}</button>
-                    <button className="dialog-btn secondary" disabled={waiting || !view.canUnshare}
-                      onClick={() => void run(stopSharing)}>{t('dashboard.unshare')}</button>
-                  </div>
-                </div>
+                <DashboardSharing view={view} waiting={waiting}
+                  onShare={() => setConfirming('share')} onUnshare={() => void run(stopSharing)} />
               </div>
             )}
             {waiting && <p role="status">{t('dashboard.waiting')}</p>}
