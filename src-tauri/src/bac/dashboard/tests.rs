@@ -220,6 +220,86 @@ fn navigation_allows_one_file_one_handoff_and_only_the_dashboard_afterwards() {
     assert!(!allow(&action));
 }
 
+fn signed_in() -> Navigation {
+    let root = tempfile::tempdir().unwrap();
+    let file = Url::from_file_path(root.path().join("entry.html")).unwrap();
+    let mut nav = Navigation::File(file.clone());
+    assert!(nav.allow(&file));
+    assert!(nav.allow(&Url::parse("http://127.0.0.1:31337/api/v1/browser-handoff").unwrap()));
+    nav
+}
+
+#[test]
+fn only_a_web_page_on_another_origin_leaves_the_dashboard() {
+    let nav = signed_in();
+    let long = format!("https://example.com/{}", "a".repeat(2048 - 20));
+    assert_eq!(long.len(), 2048);
+    let opened = |address: &str| nav.external(address).map(String::from);
+    assert_eq!(
+        opened("HTTPS://Example.COM/Path").as_deref(),
+        Some("https://example.com/Path")
+    );
+    for address in [
+        "https://github.com/o/r/pull/1",
+        "http://example.com/a?b=c#d",
+        "https://[2001:db8::1]:8443/x",
+        "http://[::1]:31337/dashboard/",
+        "https://example.com./",
+        "http://127.0.0.1:8080/",
+        "http://127.0.0.1/",
+        "https://127.0.0.1:31337/",
+        "http://localhost:31337/",
+        &long,
+    ] {
+        assert_eq!(opened(address).as_deref(), Some(address));
+    }
+    let over = format!("{long}b");
+    let grows = format!("https://example.com/{}", "é".repeat(1000));
+    for address in [
+        "http://127.0.0.1:31337/dashboard/",
+        "http://127.0.0.1:31337/other",
+        "http://127.0.0.1:31337/api/v1/browser-handoff",
+        "HTTP://127.0.0.1:31337/",
+        "http://127.0.0.1.:31337/",
+        "file:///etc/passwd",
+        "javascript:alert(1)",
+        "data:text/html,hello",
+        "blob:http://127.0.0.1:31337/0b6f0f3c-0000-4000-8000-000000000000",
+        "blob:https://example.com/0b6f0f3c-0000-4000-8000-000000000000",
+        "mailto:someone@example.com",
+        "ftp://example.com/file",
+        "vscode://file/x",
+        "about:blank",
+        "https://user@example.com/",
+        "https://:secret@example.com/",
+        "https://user:secret@example.com/",
+        "https://",
+        "https://exa mple.com/",
+        "not a url",
+        "",
+        &over,
+        &grows,
+    ] {
+        assert!(nav.external(address).is_none(), "{address}");
+    }
+}
+
+#[test]
+fn nothing_leaves_the_window_before_sign_in_has_finished() {
+    let root = tempfile::tempdir().unwrap();
+    let file = Url::from_file_path(root.path().join("entry.html")).unwrap();
+    let mut nav = Navigation::File(file.clone());
+    let page = "https://example.com/";
+    assert!(nav.external(page).is_none());
+    assert!(nav.allow(&file));
+    assert!(nav.external(page).is_none());
+    assert!(nav.allow(&Url::parse("http://127.0.0.1:31337/api/v1/browser-handoff").unwrap()));
+    assert!(nav.external(page).is_some());
+    // A refused navigation leaves the signed-in state as it was.
+    assert!(!nav.allow(&Url::parse(page).unwrap()));
+    assert!(nav.external(page).is_some());
+}
+
 #[derive(Default)]
 struct Views {
     pick: RefCell<Option<PathBuf>>,
@@ -874,4 +954,19 @@ exit "$(cat "$1.code")"
             .is_err());
         assert!(start.elapsed() < Duration::from_secs(3));
     }
+}
+
+#[test]
+fn a_new_window_request_hands_an_accepted_address_to_the_opener_once() {
+    let nav = std::sync::Mutex::new(signed_in());
+    let opened = RefCell::new(Vec::new());
+    for address in [
+        "https://example.com/pull/1",
+        "http://127.0.0.1:31337/dashboard/",
+        "file:///etc/passwd",
+        "javascript:alert(1)",
+    ] {
+        window::leave(&nav, address, |url| opened.borrow_mut().push(url));
+    }
+    assert_eq!(opened.borrow().as_slice(), ["https://example.com/pull/1"]);
 }

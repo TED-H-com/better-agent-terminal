@@ -40,13 +40,17 @@ test('the launcher has a private output pipe and no logging sink', () => {
   assert.doesNotMatch(source, /print|dbg!|log::|log_tauri|tracing::|\.output\(/)
 })
 
-test('the private window rejects popups and downloads and follows application lifetime', () => {
+test('the private window gives popups no window, rejects downloads and follows application lifetime', () => {
   const source = compact(read('src-tauri/src/bac/dashboard/desktop.rs'))
   for (const required of [
     'WebviewUrl::External(file)', '.incognito(true)', '.visible(false)', '.on_navigation(',
-    '.on_new_window(|_, _| NewWindowResponse::Deny)', '.on_download(|_, _| false)',
+    '.on_new_window(move |url, _| {', 'leave(&state, url.as_str(), |url| {',
+    'crate::commands::shell::shell_open_external(opener.clone(), url)', 'NewWindowResponse::Deny })',
+    '.on_download(|_, _| false)',
     'WindowEvent::Destroyed', 'last_window(window.label(), app.webview_windows().keys())',
     'app.destroy_all()', 'window.remove_menu()', 'window.show()',
   ]) assert.ok(source.includes(required), required)
-  assert.doesNotMatch(source, /window_registry|\.eval\(/)
+  assert.doesNotMatch(source, /window_registry|\.eval\(|NewWindowResponse::(Allow|Create)/)
+  // Links leave through the app's existing opener only.
+  assert.doesNotMatch(source, /OpenerExt|open_url|open::that|Command::new/)
 })

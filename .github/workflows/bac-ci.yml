@@ -108,7 +108,7 @@ jobs:
       - name: Test Linux desktop workspace with default features
         working-directory: src-tauri
         run: cargo test --workspace --locked
-      - name: Test the Dashboard webview channel under a virtual display
+      - name: Test the Dashboard webviews under a virtual display
         working-directory: src-tauri
         env:
           WEBKIT_DISABLE_COMPOSITING_MODE: '1'
@@ -119,6 +119,9 @@ jobs:
           sudo apt-get install --no-install-recommends -y xvfb
           xvfb-run -a cargo test --locked --lib \
             bac_dashboard::webview_tests::a_page_reaches_native_code_only_while_its_channel_exists \
+            -- --ignored --exact
+          xvfb-run -a cargo test --locked --lib \
+            bac_dashboard::webview_tests::a_link_that_leaves_the_dashboard_goes_to_the_opener_and_opens_no_window \
             -- --ignored --exact
       - name: Check inventory and native lock/manifest consistency
         run: node bac/tools/check-upstream-inventory.mjs

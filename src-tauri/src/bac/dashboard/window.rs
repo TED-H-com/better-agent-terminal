@@ -1,5 +1,5 @@
 use reqwest::Url;
-use std::{fs, path::Path};
+use std::{fs, path::Path, sync::Mutex};
 
 const PREFIX: &str = "bac-dashboard-";
 
@@ -66,7 +66,38 @@ pub(super) enum Navigation {
     Dashboard(u16),
 }
 
+// Longer addresses are refused rather than handed to another program.
+const ADDRESS_LIMIT: usize = 2048;
+
 impl Navigation {
+    /// The port of the central's Dashboard once sign-in has finished.
+    fn central(&self) -> Option<u16> {
+        match self {
+            Self::Dashboard(port) => Some(*port),
+            _ => None,
+        }
+    }
+
+    /// The address a new-window request may hand to the system's default
+    /// handler: a web page on another origin, after sign-in.
+    pub(super) fn external(&self, address: &str) -> Option<Url> {
+        let port = self.central()?;
+        if address.chars().count() > ADDRESS_LIMIT {
+            return None;
+        }
+        let url = Url::parse(address).ok()?;
+        let own = url.scheme() == "http"
+            && url.host_str() == Some("127.0.0.1")
+            && url.port_or_known_default() == Some(port);
+        let accepted = matches!(url.scheme(), "https" | "http")
+            && url.host().is_some()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.as_str().len() <= ADDRESS_LIMIT
+            && !own;
+        accepted.then_some(url)
+    }
+
     pub(super) fn allow(&mut self, url: &Url) -> bool {
         if let Self::File(entry) = self {
             if url.scheme() != "file" || url.query().is_some() || url.fragment().is_some() {
@@ -103,5 +134,14 @@ impl Navigation {
             Self::Dashboard(expected) => *expected == port && url.path() == "/dashboard/",
             _ => false,
         }
+    }
+}
+
+/// A page's request for a new window. It never gets one; an address that may
+/// leave the Dashboard is handed to `open` once.
+pub(super) fn leave(navigation: &Mutex<Navigation>, address: &str, open: impl FnOnce(String)) {
+    let target = navigation.lock().ok().and_then(|nav| nav.external(address));
+    if let Some(url) = target {
+        open(url.into());
     }
 }

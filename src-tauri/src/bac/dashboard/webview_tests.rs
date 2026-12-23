@@ -1,11 +1,15 @@
 //! Real WebKitGTK webviews built by wry, with wry's own page message handler.
-use super::desktop::remove_channel;
+use super::{
+    desktop::remove_channel,
+    window::{leave, Navigation},
+};
 use gtk::prelude::*;
 use std::{
     cell::RefCell,
     io::{Read, Write},
     net::TcpListener,
     rc::Rc,
+    sync::Mutex,
     time::{Duration, Instant},
 };
 use tauri::Url;
@@ -18,7 +22,7 @@ document.title = 'ran'; window.ipc.postMessage('page');</script>";
 const LOAD: Duration = Duration::from_secs(30);
 const QUIET: Duration = Duration::from_secs(3);
 
-fn serve() -> String {
+fn serve(page: &'static str) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!(
         "http://127.0.0.1:{}/",
@@ -30,8 +34,8 @@ fn serve() -> String {
             let _ = write!(
                 stream,
                 "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\n\
-                 Connection: close\r\n\r\n{PAGE}",
-                PAGE.len()
+                 Connection: close\r\n\r\n{page}",
+                page.len()
             );
         }
     });
@@ -77,7 +81,7 @@ fn a_page_reaches_native_code_only_while_its_channel_exists() {
         let ran = move || view.webview().title().is_some_and(|t| t == "ran");
         (ran, messages)
     };
-    let http = serve();
+    let http = serve(PAGE);
 
     let (ran, messages) = open(&http, false);
     assert!(
@@ -107,4 +111,56 @@ fn a_page_reaches_native_code_only_while_its_channel_exists() {
         messages.borrow().is_empty(),
         "file page delivered a message"
     );
+}
+
+const LINKS: &str = "<!doctype html><title></title>\
+<a id=out href='https://example.com/pull/1?tab=files' target=_blank>out</a>\
+<a id=own href='/dashboard/other' target=_blank>own</a>\
+<script>document.title = 'ran';</script>";
+
+#[test]
+#[ignore = "needs a display"]
+fn a_link_that_leaves_the_dashboard_goes_to_the_opener_and_opens_no_window() {
+    gtk::init().unwrap();
+    let window = gtk::Window::new(gtk::WindowType::Toplevel);
+    let container = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    window.add(&container);
+    window.show_all();
+    let page = serve(LINKS);
+    let port = Url::parse(&page).unwrap().port().unwrap();
+    // The state after sign-in, with this server as the central.
+    let navigation = Mutex::new(Navigation::Dashboard(port));
+    let opened = Rc::new(RefCell::new(Vec::<String>::new()));
+    let requests = Rc::new(RefCell::new(0));
+    let (record, count) = (opened.clone(), requests.clone());
+    let view = WebViewBuilder::new()
+        .with_url(format!("{page}dashboard/"))
+        .with_new_window_req_handler(move |url, _| {
+            *count.borrow_mut() += 1;
+            leave(&navigation, &url, |url| record.borrow_mut().push(url));
+            wry::NewWindowResponse::Deny
+        })
+        .build_gtk(&container)
+        .unwrap();
+    let ran = || view.webview().title().is_some_and(|t| t == "ran");
+    assert!(pump(LOAD, ran), "page never ran");
+    let windows = gtk::Window::list_toplevels().len();
+
+    view.evaluate_script("document.getElementById('out').click()")
+        .unwrap();
+    assert!(
+        pump(LOAD, || *requests.borrow() == 1),
+        "no new-window request"
+    );
+    assert_eq!(
+        opened.borrow().as_slice(),
+        ["https://example.com/pull/1?tab=files"]
+    );
+
+    view.evaluate_script("document.getElementById('own').click()")
+        .unwrap();
+    assert!(pump(LOAD, || *requests.borrow() == 2), "no second request");
+    pump(QUIET, || false);
+    assert_eq!(opened.borrow().len(), 1, "the central's own page left");
+    assert_eq!(gtk::Window::list_toplevels().len(), windows);
 }

@@ -6,10 +6,14 @@
 //! page's requests.
 use super::{
     request, reserved,
-    window::{blocked, last_window, Navigation},
+    window::{blocked, last_window, leave, Navigation},
     Controller, Reply, Windows,
 };
-use std::{collections::HashMap, path::PathBuf, sync::Mutex};
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
 use tauri::{
     ipc::{Invoke, InvokeBody, Request},
     webview::NewWindowResponse,
@@ -130,7 +134,9 @@ fn builder<'a>(
     label: &str,
     file: Url,
 ) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
-    let navigation = Mutex::new(Navigation::File(file.clone()));
+    let navigation = Arc::new(Mutex::new(Navigation::File(file.clone())));
+    let state = navigation.clone();
+    let opener = app.clone();
     WebviewWindowBuilder::new(app, label, WebviewUrl::External(file))
         .title("Dashboard")
         .inner_size(1180., 800.)
@@ -138,7 +144,15 @@ fn builder<'a>(
         .incognito(true)
         .visible(false)
         .on_navigation(move |url| navigation.lock().is_ok_and(|mut nav| nav.allow(url)))
-        .on_new_window(|_, _| NewWindowResponse::Deny)
+        .on_new_window(move |url, _| {
+            // A page on another site goes to the system's default handler,
+            // the way the app opens other links.
+            leave(&state, url.as_str(), |url| {
+                let open = crate::commands::shell::shell_open_external(opener.clone(), url);
+                crate::async_rt::spawn(open);
+            });
+            NewWindowResponse::Deny
+        })
         .on_download(|_, _| false)
 }
 
