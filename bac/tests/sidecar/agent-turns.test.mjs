@@ -34,7 +34,7 @@ test('a started session reports the agent and what it offers', async () => {
   assert.deepEqual(await call('claude.getSessionMeta', { sessionId }), current.meta)
   assert.deepEqual(named(eventsOf(sessionId, from), 'claude:status').at(-1).meta, current.meta)
 
-  assert.deepEqual(await call('bacAgents.controls', { sessionId }), {
+  assert.deepEqual(await call('bac:agents.controls', { sessionId }), {
     agent: { id: 'agy', name: 'Antigravity', version: '0.0.1' },
     revision: 1,
     controls: [
@@ -194,7 +194,7 @@ test('thoughts, a plan, commands, usage and a mode change reach the client', asy
     apiUsage: { input_tokens: 900, output_tokens: 300, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
   })
 
-  const { controls, revision } = await call('bacAgents.controls', { sessionId })
+  const { controls, revision } = await call('bac:agents.controls', { sessionId })
   assert.equal(controls.find((control) => control.kind === 'mode').value, 'code')
   assert.equal(revision, 2)
   assert.equal(current.meta.agentControlsRevision, 2)

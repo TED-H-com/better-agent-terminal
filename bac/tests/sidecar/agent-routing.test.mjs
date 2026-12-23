@@ -12,6 +12,7 @@ import {
   agents, call, closeAll, eventsOf, eventually, fake, fakeAgentPath, mark, named, runtime, started, state, turn, withoutAgent,
 } from './harness.mjs'
 import { routed } from '../../../node-sidecar/src/bac/install.mjs'
+import { handlers } from '../../../node-sidecar/src/lib/protocol.mjs'
 import { ensureSession, sessions } from '../../../node-sidecar/src/lib/state.mjs'
 
 after(closeAll)
@@ -27,7 +28,7 @@ test('sessions of the other agents are answered as before', async () => {
   assert.deepEqual(current.messages.map((message) => message.content), ['for the other agent'])
   assert.equal(current.agent, undefined)
   assert.equal(runtime.ownsSession(sessionId), false)
-  assert.equal(await call('bacAgents.controls', { sessionId }), null)
+  assert.equal(await call('bac:agents.controls', { sessionId }), null)
   assert.equal(await call('claude.setPermissionMode', { sessionId, mode: 'acceptEdits' }), true)
   assert.equal(other.permissionMode, 'acceptEdits')
   assert.deepEqual(await call('claude.stopSession', { sessionId }), { ok: true, existed: true })
@@ -54,6 +55,14 @@ test('a call that is not for a session run here reaches the other handler at onc
   assert.equal(await routed(here, elsewhere, async () => false)(params), 'theirs')
   assert.equal(await routed(here, elsewhere, async () => true)(params), 'ours')
   assert.deepEqual(calls.map(([side]) => side), ['elsewhere', 'here', 'elsewhere', 'here'])
+})
+
+test('the methods added for these agents have names that no channel of a remote client is turned into', () => {
+  // A host turns the channel of a remote client into the name of a method: every ":" becomes ".",
+  // and a "-" joins the words around it. No channel is turned into a name with a ":" in it, and a
+  // channel that starts with "bac:" is answered by the host itself.
+  const added = [...handlers.keys()].filter((method) => /^bac/i.test(method)).sort()
+  assert.deepEqual(added, ['bac:agents.configure', 'bac:agents.controls', 'bac:agents.list', 'bac:agents.sessions', 'bac:agents.setControl'])
 })
 
 test('a session id belongs to the agent it was last started with', async () => {
@@ -116,15 +125,15 @@ test('the earlier conversations of a folder are listed by the agent', async () =
   const ids = await Promise.all([first, second].map(async (sessionId) => (await state(sessionId)).meta.sdkSessionId))
 
   const timestamp = Date.parse('2026-01-02T03:04:05Z')
-  assert.deepEqual(await call('bacAgents.sessions', { cwd: agent.cwd, id: 'agy' }), [
+  assert.deepEqual(await call('bac:agents.sessions', { cwd: agent.cwd, id: 'agy' }), [
     { sdkSessionId: ids[0], timestamp, preview: 'the first question', messageCount: 0 },
     { sdkSessionId: ids[1], timestamp, preview: 'another question', messageCount: 0 },
   ])
-  assert.deepEqual((await call('bacAgents.sessions', { cwd: elsewhere, id: 'agy' })).map((item) => item.preview), ['asked elsewhere'])
-  assert.deepEqual(await call('bacAgents.sessions', { cwd: join(agent.dir, 'not-here'), id: 'agy' }), [])
-  assert.deepEqual(await call('bacAgents.sessions', { cwd: '', id: 'agy' }), [])
+  assert.deepEqual((await call('bac:agents.sessions', { cwd: elsewhere, id: 'agy' })).map((item) => item.preview), ['asked elsewhere'])
+  assert.deepEqual(await call('bac:agents.sessions', { cwd: join(agent.dir, 'not-here'), id: 'agy' }), [])
+  assert.deepEqual(await call('bac:agents.sessions', { cwd: '', id: 'agy' }), [])
   // An agent that is not installed has nothing to list.
-  assert.deepEqual(await call('bacAgents.sessions', { cwd: agent.cwd, id: 'grok' }), [])
+  assert.deepEqual(await call('bac:agents.sessions', { cwd: agent.cwd, id: 'grok' }), [])
   // Listing takes a process of its own and leaves the sessions' processes alone.
   await eventually(() => agent.pids().length === 5 && agent.pids().slice(3).every((pid) => agent.exited(pid)), 'the listing processes end')
   assert.equal((await turn(first, 'say:still here')).end.result, 'still here')
@@ -137,7 +146,7 @@ test('how an agent is started can be set, is kept in the data directory and can 
   const file = join(process.env.BAT_SIDECAR_DATA_DIR, 'bac', 'agents.json')
   try {
     const settings = { command: process.execPath, args: [fakeAgentPath], env: agent.launcher.env }
-    const listed = await call('bacAgents.configure', { id: 'agy', settings })
+    const listed = await call('bac:agents.configure', { id: 'agy', settings })
     assert.deepEqual(listed.find((item) => item.id === 'agy'), {
       id: 'agy',
       name: 'Antigravity',
@@ -153,7 +162,7 @@ test('how an agent is started can be set, is kept in the data directory and can 
     })
     assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { schema: 1, agents: { agy: settings } })
     if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600)
-    assert.deepEqual(await call('bacAgents.list'), listed)
+    assert.deepEqual(await call('bac:agents.list'), listed)
 
     const sessionId = await started(agent)
     assert.equal((await turn(sessionId, 'say:set up')).end.result, 'set up')
@@ -167,20 +176,20 @@ test('how an agent is started can be set, is kept in the data directory and can 
       [{ env: { 'NOT-A-NAME': 'x' } }, /env must map/],
       [['agy'], /must be an object/],
     ]) {
-      await assert.rejects(call('bacAgents.configure', { id: 'agy', settings: bad }), reason)
+      await assert.rejects(call('bac:agents.configure', { id: 'agy', settings: bad }), reason)
     }
-    await assert.rejects(call('bacAgents.configure', { id: 'someone-else', settings }), /unknown agent: someone-else/)
+    await assert.rejects(call('bac:agents.configure', { id: 'someone-else', settings }), /unknown agent: someone-else/)
     assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { schema: 1, agents: { agy: settings } })
 
-    const back = (await call('bacAgents.configure', { id: 'agy', settings: {} })).find((item) => item.id === 'agy')
+    const back = (await call('bac:agents.configure', { id: 'agy', settings: {} })).find((item) => item.id === 'agy')
     assert.deepEqual([back.command, back.args, back.custom], ['agy', ['acp'], false])
     assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), { schema: 1, agents: {} })
 
     // A settings file this version did not write is not used.
     writeFileSync(file, JSON.stringify({ schema: 2, agents: { agy: settings } }))
-    assert.equal((await call('bacAgents.list')).find((item) => item.id === 'agy').custom, false)
+    assert.equal((await call('bac:agents.list')).find((item) => item.id === 'agy').custom, false)
     writeFileSync(file, 'not json')
-    assert.equal((await call('bacAgents.list')).find((item) => item.id === 'agy').custom, false)
+    assert.equal((await call('bac:agents.list')).find((item) => item.id === 'agy').custom, false)
   } finally {
     withoutAgent('agy')
   }

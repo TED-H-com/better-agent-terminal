@@ -86,10 +86,12 @@ export function installAgentRuntime() {
   if (missing.length) throw new Error(`agent runtime: the sidecar has no handler for ${missing.join(', ')}`)
   stopElsewhere = handlers.get('claude.stopSession')
   for (const [method, here, isHere = owned] of ROUTES) handlers.set(method, routed(here, handlers.get(method), isHere))
-  registerHandler('bacAgents.list', async () => listAgents())
-  registerHandler('bacAgents.configure', async (params) => configureAgent(params?.id, params?.settings))
-  registerHandler('bacAgents.sessions', async (params) => runtime.listSessions(params))
-  registerHandler('bacAgents.controls', async (params) => runtime.controls(params))
-  registerHandler('bacAgents.setControl', async (params) => runtime.setControl(params))
+  // The ":" keeps these methods to the app and to the host's own channels: a host turns the channel
+  // of a remote client into a method name that never has one.
+  registerHandler('bac:agents.list', async () => listAgents())
+  registerHandler('bac:agents.configure', async (params) => configureAgent(params?.id, params?.settings))
+  registerHandler('bac:agents.sessions', async (params) => runtime.listSessions(params))
+  registerHandler('bac:agents.controls', async (params) => runtime.controls(params))
+  registerHandler('bac:agents.setControl', async (params) => runtime.setControl(params))
   installed = true
 }

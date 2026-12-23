@@ -329,6 +329,88 @@ mod bac_tests {
         b.close(None).unwrap();
         reconnect.close(None).unwrap();
     }
+    /// A host whose sidecar is the recording fixture, in a child test process.
+    /// The upstream resolver reads a process-wide environment variable, so the
+    /// override stays out of the parent runner, where unrelated tests run
+    /// concurrently. Returns `None` in the parent after the child has passed.
+    fn fake_sidecar_host(test: &str) -> Option<(TestHost, FakeSidecar)> {
+        if std::env::var_os("BAC_TEST_HANDSHAKE_CHILD").is_none() {
+            let name = format!("{}::{test}", module_path!().split_once("::").unwrap().1);
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", &name, "--test-threads=1"])
+                .env("BAC_TEST_HANDSHAKE_CHILD", "1")
+                .env(
+                    "BAT_SIDECAR_SCRIPT",
+                    concat!(
+                        env!("CARGO_MANIFEST_DIR"),
+                        "/src/bac/remote_server_fake_sidecar.mjs"
+                    ),
+                )
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "child fixture failed: {}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return None;
+        }
+        let host = TestHost::new();
+        let script = host.dir.join("fake-sidecar.mjs");
+        fs::write(&script, include_str!("remote_server_fake_sidecar.mjs")).unwrap();
+        let fake = FakeSidecar {
+            state: host.sidecar.clone(),
+            config: crate::sidecar::SpawnConfig {
+                node_path: crate::sidecar::which_node().unwrap(),
+                script_path: script,
+                data_dir: Some(host.dir.clone()),
+                extra_env: vec![],
+            },
+        };
+        fake.call("fixture.reset");
+        Some((host, fake))
+    }
+    #[test]
+    fn no_channel_is_turned_into_a_sidecar_method_of_the_bac_namespace() {
+        let Some((host, fake)) =
+            fake_sidecar_host("no_channel_is_turned_into_a_sidecar_method_of_the_bac_namespace")
+        else {
+            return;
+        };
+        let (mut ws, _, _) = connect(&host, true);
+        // The sidecar's own methods are named "bac:<group>.<method>". A channel
+        // that starts with "bac:" is answered here and never reaches the sidecar.
+        let own = json!({"channel":"bac:agents.list","params":{}});
+        assert_eq!(error(invoke(&mut ws, own.clone())), "NOT_OPTED_IN");
+        assert_eq!(hello(&mut ws)["ok"], true);
+        assert_eq!(error(invoke(&mut ws, own)), "UNKNOWN_CHANNEL");
+        assert_eq!(fake.call("fixture.calls"), json!([]));
+        // Every other channel reaches the sidecar under a name without ":".
+        let turned = [
+            ("bacAgents:list", "bacAgents.list"),
+            ("bac-agents:list", "bacAgents.list"),
+            ("bac.agents.list", "bac.agents.list"),
+            ("bac-:agents.list", "bac.agents.list"),
+            ("Bac:agents.list", "Bac.agents.list"),
+            (" bac:agents.list", " bac.agents.list"),
+            ("x:bac:agents.list", "x.bac.agents.list"),
+        ];
+        for (channel, method) in turned {
+            assert_eq!(
+                invoke(&mut ws, json!({"channel":channel,"params":{}})),
+                json!({"method":method,"params":{}}),
+                "{channel}"
+            );
+        }
+        let calls = fake.call("fixture.calls");
+        let calls = calls.as_array().unwrap();
+        assert_eq!(calls.len(), turned.len());
+        assert!(calls
+            .iter()
+            .all(|call| !call["method"].as_str().unwrap().contains(':')));
+        ws.close(None).unwrap();
+    }
     #[test]
     fn ws_add_terminal_appends_to_the_saved_profile_and_notifies_remote_clients() {
         let host = TestHost::new();

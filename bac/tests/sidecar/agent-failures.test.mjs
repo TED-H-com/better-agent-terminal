@@ -20,7 +20,7 @@ const start = (agent, options = {}) => {
 // A session that did not start is not there: nothing answers for it, and its id is free.
 async function assertNotStarted(sessionId) {
   assert.equal(runtime.ownsSession(sessionId), false)
-  assert.equal(await call('bacAgents.controls', { sessionId }), null)
+  assert.equal(await call('bac:agents.controls', { sessionId }), null)
 }
 
 test('a program that is not installed is named', async () => {
@@ -35,7 +35,7 @@ test('a program that is not installed is named', async () => {
     code: 'agent_not_found',
   })
   await assertNotStarted(sessionId)
-  const listed = (await call('bacAgents.list')).find((item) => item.id === 'agy')
+  const listed = (await call('bac:agents.list')).find((item) => item.id === 'agy')
   assert.equal(listed.available, false)
   assert.equal(listed.path, null)
 })
@@ -179,7 +179,7 @@ test('an agent that loses its sign-in during a session says how to sign in', asy
 test('pictures for an agent that takes none are refused before anything is sent', async () => {
   const agent = fake({ FAKE_ACP_NO_IMAGES: '1' })
   const sessionId = await started(agent)
-  assert.equal((await call('bacAgents.controls', { sessionId })).images, false)
+  assert.equal((await call('bac:agents.controls', { sessionId })).images, false)
 
   const from = mark()
   const answer = await call('claude.sendMessage', { sessionId, prompt: 'look', images: ['data:image/png;base64,AAAA'] })

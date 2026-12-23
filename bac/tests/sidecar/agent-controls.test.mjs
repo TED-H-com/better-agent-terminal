@@ -8,7 +8,7 @@ import { call, closeAll, eventsOf, fake, mark, named, started, state, turn } fro
 
 after(closeAll)
 
-const valueOf = async (sessionId, id) => (await call('bacAgents.controls', { sessionId })).controls.find((control) => control.id === id)?.value
+const valueOf = async (sessionId, id) => (await call('bac:agents.controls', { sessionId })).controls.find((control) => control.id === id)?.value
 
 test('a model and a mode from the agent\'s lists are set through the session methods', async () => {
   const agent = fake()
@@ -21,7 +21,7 @@ test('a model and a mode from the agent\'s lists are set through the session met
   assert.equal((await state(sessionId)).model, 'fake-small')
   assert.equal(named(eventsOf(sessionId, from), 'claude:status').at(-1).meta.model, 'fake-small')
 
-  const changed = await call('bacAgents.setControl', { sessionId, id: 'mode', value: 'code' })
+  const changed = await call('bac:agents.setControl', { sessionId, id: 'mode', value: 'code' })
   assert.equal(changed.controls.find((control) => control.id === 'mode').value, 'code')
   assert.equal(changed.revision, 3)
   assert.deepEqual(agent.received('session/set_mode').map((frame) => frame.params), [{ sessionId: sdkSessionId, modeId: 'code' }])
@@ -37,12 +37,12 @@ test('a value the agent does not offer is refused with the values it does offer'
 
   await assert.rejects(call('claude.setModel', { sessionId, model: 'fake-huge' }),
     { message: 'Antigravity does not offer model "fake-huge". Offered: fake-large, fake-small' })
-  await assert.rejects(call('bacAgents.setControl', { sessionId, id: 'mode', value: 'yolo' }),
+  await assert.rejects(call('bac:agents.setControl', { sessionId, id: 'mode', value: 'yolo' }),
     { message: 'Antigravity does not offer mode "yolo". Offered: ask, code' })
-  await assert.rejects(call('bacAgents.setControl', { sessionId, id: 'colour', value: 'red' }), { message: 'unknown setting: colour' })
-  await assert.rejects(call('bacAgents.setControl', { sessionId, id: 'mode', value: 7 }), { message: 'value must be one of the offered values' })
-  await assert.rejects(call('bacAgents.setControl', { sessionId: 'no-such-session', id: 'mode', value: 'code' }), { message: 'Session not started' })
-  assert.equal(await call('bacAgents.controls', { sessionId: 'no-such-session' }), null)
+  await assert.rejects(call('bac:agents.setControl', { sessionId, id: 'colour', value: 'red' }), { message: 'unknown setting: colour' })
+  await assert.rejects(call('bac:agents.setControl', { sessionId, id: 'mode', value: 7 }), { message: 'value must be one of the offered values' })
+  await assert.rejects(call('bac:agents.setControl', { sessionId: 'no-such-session', id: 'mode', value: 'code' }), { message: 'Session not started' })
+  assert.equal(await call('bac:agents.controls', { sessionId: 'no-such-session' }), null)
   assert.equal(agent.received('session/set_model').length, 0)
   assert.equal(agent.received('session/set_mode').length, 0)
   assert.equal((await state(sessionId)).model, 'fake-large')
@@ -53,7 +53,7 @@ test('configuration options are the choices of an agent that offers them', async
   const sessionId = await started(agent)
   const { sdkSessionId } = (await state(sessionId)).meta
 
-  assert.deepEqual((await call('bacAgents.controls', { sessionId })).controls, [
+  assert.deepEqual((await call('bac:agents.controls', { sessionId })).controls, [
     { id: 'config:model', kind: 'model', name: 'Model', description: '', value: 'fake-large', options: [
       { value: 'fake-large', name: 'Fake Large', description: 'The thorough one' },
       { value: 'fake-small', name: 'Fake Small', description: '' },
@@ -75,7 +75,7 @@ test('configuration options are the choices of an agent that offers them', async
 
   assert.equal(await call('claude.setEffort', { sessionId, effort: 'high' }), true)
   assert.equal(await call('claude.setModel', { sessionId, model: 'fake-small' }), true)
-  await call('bacAgents.setControl', { sessionId, id: 'config:web', value: 'off' })
+  await call('bac:agents.setControl', { sessionId, id: 'config:web', value: 'off' })
   assert.deepEqual(agent.received('session/set_config_option').map((frame) => frame.params), [
     { sessionId: sdkSessionId, configId: 'effort', value: 'high' },
     { sessionId: sdkSessionId, configId: 'model', value: 'fake-small' },
@@ -91,18 +91,18 @@ test('configuration options are the choices of an agent that offers them', async
 test('a choice the agent changes by itself is shown', async () => {
   const agent = fake({ FAKE_ACP_CONFIG: '1' })
   const sessionId = await started(agent)
-  const before = (await call('bacAgents.controls', { sessionId })).revision
+  const before = (await call('bac:agents.controls', { sessionId })).revision
 
   const { events } = await turn(sessionId, 'config:model=fake-small\nsay:switched')
   assert.equal((await state(sessionId)).model, 'fake-small')
   assert.ok(named(events, 'claude:status').some((item) => item.meta.model === 'fake-small'))
-  assert.equal((await call('bacAgents.controls', { sessionId })).revision, before + 1)
+  assert.equal((await call('bac:agents.controls', { sessionId })).revision, before + 1)
 })
 
 test('the choices of a conversation that is loaded again are the ones it was left with', async () => {
   const agent = fake()
   const sessionId = await started(agent)
-  await call('bacAgents.setControl', { sessionId, id: 'mode', value: 'code' })
+  await call('bac:agents.setControl', { sessionId, id: 'mode', value: 'code' })
   await call('claude.setModel', { sessionId, model: 'fake-small' })
 
   await call('claude.reloadSession', { sessionId })
