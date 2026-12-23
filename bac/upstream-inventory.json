@@ -326,12 +326,18 @@
       "path": "src-tauri/src/codex_app_server.rs",
       "kind": "legacy-patch",
       "feature": "PM producer and archive transport",
-      "reason": "Inline identity/epoch guards and Codex paging remain alongside registration of own PM runtime module.",
+      "reason": "Inline identity/epoch guards and Codex paging remain alongside registration of own PM runtime module. Four marked hooks feed a resumed thread's whole rollout into the history index: the module line, the converter's continuing form (the one-shot conversion calls it with fresh state), the resume call that replaces the one-page history build, and the test include.",
       "plan": "move-to-extension",
-      "planReason": "Extract input identity, history conversion and their tests to own modules, leaving small runtime lifecycle hooks; preserve upstream Fast and stale-turn behavior.",
-      "added": 387,
-      "removed": 20,
-      "digest": "ec4ad1f274c9c78bf6ea54b76ff3f7f3ceafc58ba940c64e55f48148777aed08"
+      "planReason": "Extract input identity, history conversion and their tests to own modules, leaving small runtime lifecycle hooks; preserve upstream Fast and stale-turn behavior. Rollout ingestion and its tests stay in src-tauri/src/bac/codex_rollout_history.rs.",
+      "added": 409,
+      "removed": 34,
+      "digest": "d1f788cd32d2a468e514ffd5b0dc0044185073618f9c8ceac37c279d517bda31",
+      "hooks": [
+        "codex-rollout-module",
+        "codex-history-continue",
+        "codex-resume-history",
+        "codex-rollout-tests"
+      ]
     },
     {
       "path": "src-tauri/src/commands/app.rs",
@@ -598,6 +604,14 @@
     {
       "path": "src-tauri/src/bac/catalog.rs",
       "feature": "read-only workspace contracts"
+    },
+    {
+      "path": "src-tauri/src/bac/codex_rollout_history.rs",
+      "feature": "Codex rollout history index"
+    },
+    {
+      "path": "src-tauri/src/bac/codex_rollout_history_tests.rs",
+      "feature": "Codex rollout history index"
     },
     {
       "path": "src-tauri/src/bac/commands_agents.rs",

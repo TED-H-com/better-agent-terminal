@@ -7,6 +7,8 @@
 
 #[path = "codex_pm_runtime.rs"]
 mod pm_runtime;
+// bac-hook: codex-rollout-module
+#[path = "bac/codex_rollout_history.rs"] mod rollout_history;
 
 use crate::app_data;
 use crate::codex_account_store;
@@ -2470,9 +2472,22 @@ fn codex_history_items_from_content_at(
     content: &str,
     base: Option<u64>,
 ) -> Vec<Value> {
-    let mut items = Vec::new();
-    let mut unmatched_messages = Vec::new();
-    let mut turn_id = String::new();
+    let mut state = rollout_history::Converter::default();
+    codex_history_items_continue(&mut state, session_id, content, base);
+    state.items
+}
+
+// bac-hook: codex-history-continue
+// Same conversion, continuing the pairing and tool state of earlier calls, so
+// a rollout can also be converted one line at a time (rollout_history).
+fn codex_history_items_continue(
+    state: &mut rollout_history::Converter,
+    session_id: &str,
+    content: &str,
+    base: Option<u64>,
+) {
+    let rollout_history::Converter { mut items, mut unmatched_messages, mut turn_id } =
+        std::mem::take(state);
     let mut byte_offset = 0u64;
     for line in content.split_inclusive('\n') {
         let fallback_index = base
@@ -2714,7 +2729,7 @@ fn codex_history_items_from_content_at(
             _ => {}
         }
     }
-    items
+    *state = rollout_history::Converter { items, unmatched_messages, turn_id };
 }
 
 fn upsert_history_tool_call(items: &mut Vec<Value>, tool_call: Value) {
@@ -5792,7 +5807,8 @@ impl CodexAppServerState {
         if let Some(payload) = worktree_payload(&options) {
             emit(app, "claude:worktree-info", &session_id, "payload", payload);
         }
-        let history_page = codex_history_page(app, &session_id, &sdk_session_id, None);
+        // bac-hook: codex-resume-history
+        let history_page = rollout_history::resume(self, app, &session_id, &sdk_session_id, &session.remote_history);
         let history_items = history_page["items"].as_array().cloned().unwrap_or_default();
         log_codex(
             app,
@@ -5803,16 +5819,6 @@ impl CodexAppServerState {
                 history_items.len()
             ),
         );
-        let split = history_items.len().saturating_sub(MSG_BUFFER_CAP);
-        let history = crate::remote_history::History::default();
-        history.append(&history_items[..split]);
-        {
-            let mut sessions = self.inner.sessions.lock().expect("codex sessions lock");
-            if let Some(session) = sessions.get_mut(&session_id) {
-                session.remote_history = history;
-                session.messages = history_items[split..].to_vec();
-            }
-        }
         emit(
             app,
             "claude:history",
@@ -8652,6 +8658,8 @@ mod tests {
     fn codex_frames_500mb() {
         large_codex_frames(500);
     }
+    // bac-hook: codex-rollout-tests
+    include!("bac/codex_rollout_history_tests.rs");
 
     use super::*;
     use std::env;

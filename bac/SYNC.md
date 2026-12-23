@@ -189,6 +189,16 @@ Both hooks do nothing while no descriptor exists, log a failure through `command
 
 If upstream moves the handoff, keep the hook at the one point where a prompt reaches the SDK; if upstream adds another emit function, every `claude:turn-end` must still pass the observers. Then run `node --test bac/tests/sidecar/claude-turns.test.mjs` and the Rust tests filtered to `claude_turn`.
 
+## Codex rollout history hooks
+
+A resumed Codex thread offers its whole rollout through the session's `remote_history::History`, as upstream does, but reads the rollout one line at a time. Four marked sites in `src-tauri/src/codex_app_server.rs` connect it; `src-tauri/src/bac/codex_rollout_history.rs` holds the reader, the batching and the install, and `src-tauri/src/bac/codex_rollout_history_tests.rs` its tests.
+
+| File | Markers and behaviour to keep |
+| --- | --- |
+| `src-tauri/src/codex_app_server.rs` | `codex-rollout-module` declares the module. `codex-history-continue` is the history converter in a form that carries its pairing and tool state between calls; `codex_history_items_from_content_at` calls it once with fresh state, so pages and the rollout reader share one converter. `codex-resume-history` in `resume_session_locked` replaces the one-page history build after `thread/resume`: it returns the newest page for the `claude:history` event and the reply, and installs the whole rollout. `codex-rollout-tests` includes the tests in the file's test module. |
+
+If upstream changes the converter loop, merge the change into the continuing form and keep `codex_history_items_from_content_at` a call to it; never keep a second copy. If upstream moves the history build of a resume, keep the hook after the session is stored with its `thread_id`, and keep the newest-page event and reply bounded. The install checks, under the sessions lock, that the session still holds the same history index and thread it had when the read began; keep that check if upstream changes stop, reset or account-change handling. If upstream changes `remote_history::History` or `MSG_BUFFER_CAP`, review the batching. Then run the headless Rust tests filtered to `rollout`, `codex_history`, `ingestion_never` and `claude_history_event_of`, and once the ignored `resumed_rollout_measurements_500mb` with `--nocapture` and a disk-backed `TMPDIR`.
+
 ## Raise a Rust dependency floor
 
 Choose the advisory's fixed version and the lowest companion versions its packaged manifests require, retaining the current minor lines unless a requirement forces a reviewed exception. Record the starting manifests and lock outside the repository, along with the intended package changes. Update `security-floor.json` with the advisory and enforced minimum after resolving the lock.
