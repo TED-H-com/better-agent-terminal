@@ -333,6 +333,18 @@ function toolChanges(update, known) {
   return changes
 }
 
+// A session keeps only its newest messages (lib/state.mjs). Every known tool call made its row
+// when it became known, in the same order, so the oldest of them beyond the number of messages
+// are of rows that have left the timeline; those that have ended are forgotten.
+function forgetGoneTools(timeline) {
+  const { target, tools } = timeline
+  let gone = tools.size - target.messages.length
+  for (const [id, known] of tools) {
+    if (gone-- <= 0) return
+    if (!known.open) tools.delete(id)
+  }
+}
+
 // A tool call and every later report about it. The first report of an id makes the row, whether
 // the agent sent it as a call, as an update or with a permission request.
 function reportTool(timeline, update) {
@@ -356,6 +368,7 @@ function reportTool(timeline, update) {
       timestamp: Date.now(),
     }
     appendSessionMessage(target, toolCall)
+    forgetGoneTools(timeline)
     timeline.emit('claude:tool-use', { sessionId: record.sessionId, toolCall })
     update = { ...update, title: undefined, kind: undefined, rawInput: undefined }
   }
@@ -395,6 +408,7 @@ function reportPlan(timeline, update) {
     timestamp: Date.now(),
   }
   appendSessionMessage(target, toolCall)
+  forgetGoneTools(timeline)
   timeline.emit('claude:tool-use', { sessionId: record.sessionId, toolCall })
 }
 

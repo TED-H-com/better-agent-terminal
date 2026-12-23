@@ -4,7 +4,7 @@
 import * as assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 
-import { call, closeAll, event, eventsOf, fake, mark, named, promptTurnId, shown, started, state, turn } from './harness.mjs'
+import { call, closeAll, event, eventsOf, fake, mark, named, promptTurnId, runtime, shown, started, state, turn } from './harness.mjs'
 
 after(closeAll)
 
@@ -260,6 +260,25 @@ test('a very large tool output and input are kept in part', async () => {
   assert.equal(row.status, 'completed')
   assert.equal(row.result, `${'x'.repeat(100_000)}\n… (150000 more characters)`)
   assert.deepEqual(row.input, { script: `${'y'.repeat(2_000)}\n… (248000 more characters)` })
+})
+
+test('what is kept about tool calls does not outgrow the timeline the session keeps', async () => {
+  const agent = fake()
+  const sessionId = await started(agent)
+  // More tool calls than a session keeps messages, over two turns.
+  const steps = (from) => Array.from({ length: 200 }, (_, index) => `tool:s${from + index}:step ${from + index}`).join('\n')
+  await turn(sessionId, steps(0))
+  const { end, events } = await turn(sessionId, steps(200))
+  assert.equal(end.reason, 'completed')
+  assert.equal(named(events, 'claude:tool-use').length, 200)
+
+  const record = runtime.__sessionsForTests().records.get(sessionId)
+  const rows = record.messages.filter((item) => item.toolName).map((item) => item.id)
+  assert.equal(rows.at(-1), 's399')
+  assert.ok(record.tools.size <= record.messages.length, `${record.tools.size} tool calls known for ${record.messages.length} messages`)
+  // Every row the timeline still has is still followed.
+  assert.deepEqual(rows.filter((id) => !record.tools.has(id)), [])
+  assert.equal((await turn(sessionId, 'tool:s399:step 399 again\nsay:done')).events.filter((item) => item.name === 'claude:tool-use').length, 0)
 })
 
 test('the same message sent twice runs one turn', async () => {
