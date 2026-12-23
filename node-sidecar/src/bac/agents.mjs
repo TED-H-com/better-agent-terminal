@@ -6,6 +6,7 @@ import { homedir } from 'node:os'
 import { delimiter, isAbsolute, join } from 'node:path'
 
 import { resolveDataDir } from '../lib/data-paths.mjs'
+import { warn } from '../lib/logger.mjs'
 
 const freeze = (agent) => Object.freeze({
   ...agent,
@@ -77,11 +78,20 @@ function checkedSettings(value) {
   return { settings }
 }
 
+// Why the settings file that is there could not be read, as last told in the sidecar log.
+let unreadable = null
+
 function readSettings() {
   let parsed
   try {
     parsed = JSON.parse(readFileSync(settingsPath(), 'utf8'))
-  } catch {
+    unreadable = null
+  } catch (error) {
+    // No file means the defaults. A file that is there but cannot be read or parsed (an edit by
+    // hand, its permissions) also leaves the defaults; the person learns why from the log, once.
+    const why = error?.code === 'ENOENT' ? null : (error?.message ?? String(error))
+    if (why && why !== unreadable) warn(`[bac-agent] ${settingsPath()} not read, the defaults apply: ${why}`)
+    unreadable = why
     return {}
   }
   const stored = parsed && typeof parsed === 'object' && parsed.schema === SETTINGS_SCHEMA && parsed.agents

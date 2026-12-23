@@ -4,14 +4,15 @@
 import * as assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 
 import {
-  agents, call, closeAll, eventsOf, eventually, fake, fakeAgentPath, mark, named, runtime, started, state, turn, withoutAgent,
+  agents, call, closeAll, eventsOf, eventually, fake, fakeAgentPath, mark, named, root, runtime, started, state, turn, withoutAgent,
 } from './harness.mjs'
 import { routed } from '../../../node-sidecar/src/bac/install.mjs'
+import * as logger from '../../../node-sidecar/src/lib/logger.mjs'
 import { handlers } from '../../../node-sidecar/src/lib/protocol.mjs'
 import { ensureSession, sessions } from '../../../node-sidecar/src/lib/state.mjs'
 
@@ -213,6 +214,45 @@ test('how an agent is started can be set, is kept in the data directory and can 
     writeFileSync(file, 'not json')
     assert.equal((await call('bac:agents.list')).find((item) => item.id === 'agy').custom, false)
   } finally {
+    withoutAgent('agy')
+  }
+})
+
+test('settings that are there but cannot be read are told in the sidecar log, and the defaults apply', async () => {
+  agents.__setAgentLauncherForTests('agy', null)
+  const file = join(process.env.BAT_SIDECAR_DATA_DIR, 'bac', 'agents.json')
+  const log = join(root, 'sidecar-log', 'sidecar.log')
+  logger.__setLogPathOverrideForTests(log)
+  logger.initLogger()
+  const told = () => readFileSync(log, 'utf8').split('\n').filter((line) => line.includes(file))
+  const agy = async () => (await call('bac:agents.list')).find((item) => item.id === 'agy')
+  try {
+    // No settings file is the usual case: nothing to tell.
+    rmSync(file, { force: true, recursive: true })
+    assert.equal((await agy()).custom, false)
+    assert.deepEqual(told(), [])
+
+    // A hand edit with a typo.
+    mkdirSync(join(file, '..'), { recursive: true })
+    writeFileSync(file, '{"schema": 1, "agents": {"agy": {"command": "agy-mine"},}}')
+    const shown = await agy()
+    assert.deepEqual([shown.command, shown.custom], ['agy', false])
+    assert.equal(told().length, 1)
+    assert.match(told()[0], / WARN .*JSON/)
+    await agy()
+    assert.equal(told().length, 1, 'the same cause is told once')
+
+    // Settings that can be read again end it; a file that cannot be read at all is told too.
+    writeFileSync(file, JSON.stringify({ schema: 1, agents: {} }))
+    await agy()
+    rmSync(file)
+    mkdirSync(file)
+    assert.equal((await agy()).custom, false)
+    assert.equal(told().length, 2)
+    assert.match(told()[1], / WARN .*EISDIR/)
+  } finally {
+    logger.__setLogPathOverrideForTests(null)
+    rmSync(file, { force: true, recursive: true })
     withoutAgent('agy')
   }
 })
