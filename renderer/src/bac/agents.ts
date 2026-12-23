@@ -24,6 +24,11 @@ export interface OfferedAgent {
   custom: boolean
   /** What the user runs in a terminal to sign in. */
   signIn: string
+  /**
+   * The agent is on a remote host. That host says that it has the agent and never how it starts
+   * it, so the fields about that are empty, and they are set on the host itself.
+   */
+  remote: boolean
 }
 
 export interface AgentControlOption {
@@ -87,6 +92,7 @@ function agentsOf(value: unknown): OfferedAgent[] {
       available: item.available === true,
       custom: item.custom === true,
       signIn: typeof item.signIn === 'string' ? item.signIn : '',
+      remote: item.remote === true,
     })
   }
   return agents
@@ -150,9 +156,9 @@ export function subscribeOfferedAgents(listener: () => void): () => void {
 }
 
 /**
- * Asks the host again. A host that does not have these agents (an upstream host, or a host that
- * this window reaches over the network) answers with no list, and a host that cannot be asked
- * counts the same: none are offered.
+ * Asks the host again. A host that does not have these agents (an upstream host, an older one, or
+ * a host that this window reaches through another host) answers with no list, and a host that
+ * cannot be asked counts the same: none are offered.
  */
 export function refreshOfferedAgents(): Promise<OfferedAgent[]> {
   if (asking) return asking

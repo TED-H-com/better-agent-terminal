@@ -352,11 +352,15 @@ fn poisoned_connection_returns_internal_error() {
 #[test]
 fn hello_features_and_limits_match_dispatch_constants() {
     let value = hello_value(HOST);
+    // The agent channels are one more feature.
     assert_eq!(
         value["features"].as_object().unwrap().len(),
-        STAGE_A_CHANNELS.len()
+        STAGE_A_CHANNELS.len() + 1
     );
-    for (_, feature, enabled) in STAGE_A_CHANNELS {
+    for (_, feature, enabled) in STAGE_A_CHANNELS
+        .into_iter()
+        .chain(crate::agents::AGENT_CHANNELS)
+    {
         assert_eq!(value["features"][feature], enabled);
     }
     assert_eq!(

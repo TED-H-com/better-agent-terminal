@@ -32,7 +32,7 @@ The tests in `bac/tests/sidecar/` run the sidecar's runtime for the agents that 
 
 The tests in `bac/tests/renderer/` run the page's side of those agents against a stand-in for the app: what the page knows of the agents a host offers, how a terminal gets its session, the timeline, the settings form and the texts in the app's four languages. They start no app and no agent.
 
-`bac/tests/browser/agent-screens.mjs` runs the screens of those agents from end to end: the built page in a browser, the sidecar's runtime behind it and the scripted agent in place of the real programs. It follows a terminal from the menu to its session, a turn with a tool call and a question, the stop, the restart, the earlier conversations, the settings and the close, in any of the app's languages. The app does not depend on a browser driver, so this check is run by hand and is not part of CI. It needs the built page and a Playwright package with its Chromium from elsewhere:
+`bac/tests/browser/agent-screens.mjs` runs the screens of those agents from end to end: the built page in a browser, the sidecar's runtime behind it and the scripted agent in place of the real programs. It follows a terminal from the menu to its session, a turn with a tool call and a question, the stop, the restart, the earlier conversations, the settings, the close and what a window of a remote host shows, in any of the app's languages. The app does not depend on a browser driver, so this check is run by hand and is not part of CI. It needs the built page and a Playwright package with its Chromium from elsewhere:
 
 ```sh
 pnpm run compile

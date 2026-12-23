@@ -10,7 +10,7 @@ import type { OfferedAgent } from '../../../renderer/src/bac/agents.ts'
 const agent = (over: Partial<OfferedAgent> = {}): OfferedAgent => ({
   id: 'agy', name: 'Antigravity', presets: ['agy-agent', 'agy-agent-worktree'],
   command: 'agy', args: ['acp'], defaultCommand: 'agy', defaultArgs: ['acp'], env: {},
-  path: '/usr/bin/agy', available: true, custom: false, signIn: 'agy login',
+  path: '/usr/bin/agy', available: true, custom: false, signIn: 'agy login', remote: false,
   ...over,
 })
 

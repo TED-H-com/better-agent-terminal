@@ -8,12 +8,12 @@ import * as agents from '../../../renderer/src/bac/agents.ts'
 const agy = {
   id: 'agy', name: 'Antigravity', presets: ['agy-agent', 'agy-agent-worktree'],
   command: 'agy', args: ['acp'], defaultCommand: 'agy', defaultArgs: ['acp'], env: {},
-  path: '/usr/bin/agy', available: true, custom: false, signIn: 'agy login',
+  path: '/usr/bin/agy', available: true, custom: false, signIn: 'agy login', remote: false,
 }
 const grok = {
   id: 'grok', name: 'Grok', presets: ['grok-agent', 'grok-agent-worktree'],
   command: 'grok', args: ['agent', 'stdio'], defaultCommand: 'grok', defaultArgs: ['agent', 'stdio'], env: {},
-  path: null, available: false, custom: false, signIn: 'grok login',
+  path: null, available: false, custom: false, signIn: 'grok login', remote: false,
 }
 
 test('nothing is known of the host before it was asked', () => {
@@ -41,7 +41,7 @@ test('the agents a host offers are read from its answer, whatever else the answe
   assert.deepEqual(found[1], { ...grok, env: { XAI_API_KEY: 'k' }, custom: false, available: false })
   assert.deepEqual(found[2], {
     id: 'bare', name: 'bare', presets: [], command: '', args: [], defaultCommand: '', defaultArgs: [], env: {},
-    path: null, available: false, custom: false, signIn: '',
+    path: null, available: false, custom: false, signIn: '', remote: false,
   })
   assert.deepEqual(agents.offeredAgents(), { known: true, agents: found })
   assert.equal(agents.offeredAgentFor('grok-agent-worktree')?.id, 'grok')
@@ -51,6 +51,25 @@ test('the agents a host offers are read from its answer, whatever else the answe
 
   await agents.refreshOfferedAgents()
   assert.equal(told, 1, 'a listener that left is not told')
+})
+
+test('the agents of a remote host are marked as that host\'s, without how they are started', async () => {
+  // What the app answers in a window of a remote host: what that host says, marked as remote.
+  bridge.answer('bac_agents', [
+    { id: 'agy', name: 'Antigravity', presets: ['agy-agent', 'agy-agent-worktree'], available: true, signIn: 'agy login', remote: true },
+    { id: 'grok', name: 'Grok', presets: ['grok-agent'], available: false, signIn: '', remote: 'yes' },
+  ])
+  const found = await agents.refreshOfferedAgents()
+  assert.deepEqual(found[0], {
+    id: 'agy', name: 'Antigravity', presets: ['agy-agent', 'agy-agent-worktree'], command: '', args: [],
+    defaultCommand: '', defaultArgs: [], env: {}, path: null, available: true, custom: false, signIn: 'agy login', remote: true,
+  })
+  assert.equal(found[1].remote, false, 'only a plain yes marks an agent as a remote host\'s')
+  // Their session types are added like those of the agents of this computer.
+  assert.deepEqual(
+    await agents.withOfferedAgentPresets(['claude-code']),
+    ['claude-code', 'agy-agent', 'agy-agent-worktree', 'grok-agent'],
+  )
 })
 
 test('a host that is asked twice at once is asked once', async () => {

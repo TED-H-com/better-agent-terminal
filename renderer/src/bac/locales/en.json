@@ -23,8 +23,8 @@
   "failure": {
     "title": "{{name}} is not running",
     "titleUnknown": "This agent is not available here",
-    "not_offered": "The host of this window does not offer this agent. For now it runs on this computer only, so a window of a remote profile cannot start it.",
-    "agent_not_found": "{{name}} is not installed where this host looks for it. Install it, or set its program in Settings → Agent.",
+    "not_offered": "The host of this window does not offer this agent. Either the app on the host does not have it, or this window reaches the host through another host.",
+    "agent_not_found": "{{name}} is not installed where the host of this window looks for it. On that host, install it or set its program in Settings → Agent.",
     "sign_in_required": "{{name}} is not signed in on this host. Run this in a terminal there, then try again:",
     "folder_not_found": "The folder of this session is not on this host.",
     "model_not_offered": "The model chosen for this terminal is not one that {{name}} offers.",
@@ -75,7 +75,8 @@
   "settings": {
     "title": "Antigravity and Grok agents",
     "intro": "These agents run as their own programs on this computer, each with its own sign-in. A terminal of theirs is added from the same menu as the other agents.",
-    "notOffered": "The host of this window does not offer these agents. For now they run on this computer only, so they cannot be set up from a window of a remote profile.",
+    "introRemote": "These agents run as their own programs on the host of this window, each with its own sign-in there. A terminal of theirs is added from the same menu as the other agents.",
+    "notOffered": "The host of this window does not offer these agents. Either the app on the host does not have them, or this window reaches the host through another host.",
     "found": "Found at {{path}}",
     "missing": "“{{command}}” was not found on this computer.",
     "changed": "changed",
@@ -90,6 +91,10 @@
     "useDefaults": "Use the defaults",
     "check": "Check again",
     "signIn": "To sign in, run “{{command}}” in a terminal on this computer.",
+    "remoteInstalled": "Installed on the host.",
+    "remoteMissing": "Its program was not found on the host.",
+    "remoteSetup": "How {{name}} is started is set in Settings → Agent of the app on the host.",
+    "remoteSignIn": "To sign in, run “{{command}}” in a terminal on the host.",
     "argsError": "A quote in the arguments is not closed.",
     "envError": "Line {{line}} of the environment variables is not NAME=value, or names a variable a second time.",
     "saveFailed": "The settings were not saved: {{error}}"

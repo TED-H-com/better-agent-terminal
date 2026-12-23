@@ -4,6 +4,7 @@
 use super::{ContextSink, HostContext, ProfileContexts, RemoteProtocol, SidecarState};
 #[path = "catalog.rs"]
 mod catalog;
+use bac_host_contracts::agents;
 pub(super) use bac_host_contracts::wire::reply_id;
 use bac_host_contracts::workspace;
 use bac_host_contracts::{
@@ -284,6 +285,7 @@ fn dispatch(
             OperationError::WorkspaceUnavailable
         }
         Request::SessionLocate(_) => OperationError::LocationUnavailable(vec![]),
+        Request::Agents(_) => OperationError::Internal,
     };
     let dir = profiles_dir(ctx).ok_or_else(catalog_unavailable)?;
     let catalog = catalog::read_local_catalog(&dir).map_err(|error| match error {
@@ -293,6 +295,8 @@ fn dispatch(
     let value = match request {
         // Routed to dispatch_append before the registry is observed.
         Request::WorkspaceAddTerminal(_) => return Err(OperationError::Internal),
+        // Answered by dispatch_agents: nothing of the workspace is read for an agent.
+        Request::Agents(_) => return Err(OperationError::Internal),
         Request::WorkspaceRead(request) => {
             let result = execute_read(
                 host_id,
@@ -319,6 +323,64 @@ fn dispatch(
         }
     };
     value.map_err(|_| OperationError::Internal)
+}
+
+// As long as the app waits for the same answer in its own window.
+const AGENT_CALL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(45);
+
+// The sidecar's own methods for the agents. No channel is turned into one of these names,
+// so a request reaches them only through the channels of the contract.
+fn agent_call(request: &agents::Request) -> (&'static str, Value) {
+    use agents::Request;
+    use serde_json::json;
+    match request {
+        Request::List => ("bac:agents.list", json!({})),
+        Request::Sessions { agent_id, cwd } => {
+            ("bac:agents.sessions", json!({ "id": agent_id, "cwd": cwd }))
+        }
+        Request::Controls { session_id } => {
+            ("bac:agents.controls", json!({ "sessionId": session_id }))
+        }
+        Request::SetControl {
+            session_id,
+            control_id,
+            value,
+        } => (
+            "bac:agents.setControl",
+            json!({ "sessionId": session_id, "id": control_id, "value": value }),
+        ),
+    }
+}
+
+// What the sidecar says when it fails can name files of this host. The peer gets the fixed
+// reply of the contract; the reason goes to this host's own log.
+fn dispatch_agents(
+    ctx: &HostContext,
+    sidecar: &SidecarState,
+    host_id: &str,
+    request: &agents::Request,
+) -> Result<Value, workspace::OperationError> {
+    let (method, params) = agent_call(request);
+    let failed = |reason: &str| {
+        eprintln!(
+            "[tauri] {}",
+            crate::connection_diagnostics::redact(&format!("[bac.agents] {method}: {reason}"))
+        );
+        workspace::OperationError::AgentRequestFailed
+    };
+    let config = ctx
+        .sidecar_spawn_config()
+        .map_err(|error| failed(&error.message))?;
+    let answer = sidecar
+        .call_with_emit(
+            &config,
+            Some(ctx.sidecar_emit_sink()),
+            method,
+            params,
+            AGENT_CALL_TIMEOUT,
+        )
+        .map_err(|error| failed(&error.message))?;
+    agents::reply(host_id, request, answer)
 }
 
 pub(super) fn capabilities(mut original: Value, protocol: RemoteProtocol) -> Value {
@@ -372,7 +434,12 @@ impl Connection {
                 channel,
                 frame,
                 || identity(ctx),
-                |host_id, request| dispatch(ctx, host_id, request),
+                |host_id, request| match request {
+                    workspace::Request::Agents(request) => {
+                        dispatch_agents(ctx, sidecar, host_id, &request)
+                    }
+                    request => dispatch(ctx, host_id, request),
+                },
             ));
         }
         super::invoke_with_profile_context(ctx, sidecar, protocol, channel, frame, contexts, sink)

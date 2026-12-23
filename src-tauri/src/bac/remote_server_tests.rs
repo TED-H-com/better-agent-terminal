@@ -10,15 +10,20 @@ mod bac_tests {
     }
     impl FakeSidecar {
         fn call(&self, method: &str) -> Value {
+            self.call_with(method, json!({}))
+        }
+        fn call_with(&self, method: &str, params: Value) -> Value {
             self.state
-                .call_with_emit(
-                    &self.config,
-                    None,
-                    method,
-                    json!({}),
-                    Duration::from_secs(5),
-                )
+                .call_with_emit(&self.config, None, method, params, Duration::from_secs(5))
                 .unwrap()
+        }
+        /// From now on `method` answers with `result`.
+        fn answer(&self, method: &str, result: Value) {
+            self.call_with("fixture.answer", json!({"method":method,"result":result}));
+        }
+        /// From now on `method` fails with `message`.
+        fn fail(&self, method: &str, message: &str) {
+            self.call_with("fixture.answer", json!({"method":method,"error":message}));
         }
     }
     impl Drop for FakeSidecar {
@@ -380,7 +385,8 @@ mod bac_tests {
         };
         let (mut ws, _, _) = connect(&host, true);
         // The sidecar's own methods are named "bac:<group>.<method>". A channel
-        // that starts with "bac:" is answered here and never reaches the sidecar.
+        // that starts with "bac:" is answered here: one that the contract does not
+        // list is unknown, whatever method of the sidecar has that name.
         let own = json!({"channel":"bac:agents.list","params":{}});
         assert_eq!(error(invoke(&mut ws, own.clone())), "NOT_OPTED_IN");
         assert_eq!(hello(&mut ws)["ok"], true);
@@ -410,6 +416,280 @@ mod bac_tests {
             .iter()
             .all(|call| !call["method"].as_str().unwrap().contains(':')));
         ws.close(None).unwrap();
+    }
+    #[test]
+    fn agent_channels_ask_the_sidecar_and_pass_on_the_named_fields_only() {
+        let Some((host, fake)) =
+            fake_sidecar_host("agent_channels_ask_the_sidecar_and_pass_on_the_named_fields_only")
+        else {
+            return;
+        };
+        let (mut ws, _, _) = connect(&host, true);
+        let list = json!({"channel":"bac:agents","params":{}});
+        assert_eq!(error(invoke(&mut ws, list.clone())), "NOT_OPTED_IN");
+        let negotiated = hello(&mut ws);
+        assert_eq!(negotiated["value"]["features"]["agents"], true);
+        let host_id = negotiated["value"]["hostId"].clone();
+        assert_eq!(fake.call("fixture.calls"), json!([]));
+
+        fake.answer(
+            "bac:agents.list",
+            json!([{"id":"agy","name":"Antigravity","presets":["agy-agent","agy-agent-worktree"],
+                "command":"/home/someone/bin/agy","args":["acp"],"defaultCommand":"agy",
+                "defaultArgs":["acp"],"env":{"API_KEY":"k"},"path":"/home/someone/bin/agy",
+                "available":true,"custom":true,"signIn":"agy login"}]),
+        );
+        assert_eq!(
+            invoke(&mut ws, list.clone()),
+            json!({"ok":true,"value":{"hostId":host_id,"agents":[
+                {"id":"agy","name":"Antigravity","presets":["agy-agent","agy-agent-worktree"],
+                 "available":true,"signIn":"agy login"}]}})
+        );
+
+        fake.answer(
+            "bac:agents.sessions",
+            json!([{"sdkSessionId":"s-1","timestamp":17,"preview":"first","messageCount":0}]),
+        );
+        let sessions =
+            json!({"channel":"bac:agent-sessions","params":{"agentId":"agy","cwd":"/repo"}});
+        assert_eq!(
+            invoke(&mut ws, sessions),
+            json!({"ok":true,"value":{"hostId":host_id,"agentId":"agy","sessions":[
+                {"sdkSessionId":"s-1","timestamp":17,"preview":"first"}]}})
+        );
+
+        // A session that is not running has nothing to choose.
+        fake.answer("bac:agents.controls", Value::Null);
+        let controls = json!({"channel":"bac:agent-controls","params":{"sessionId":"t-1"}});
+        assert_eq!(
+            invoke(&mut ws, controls),
+            json!({"ok":true,"value":{"hostId":host_id,"sessionId":"t-1","controls":null}})
+        );
+
+        fake.answer(
+            "bac:agents.setControl",
+            json!({"agent":{"id":"agy","name":"Antigravity","version":"1.5.9"},"revision":2,
+                "controls":[{"id":"model","kind":"model","name":"Model","description":"",
+                    "value":"m-2","via":"model",
+                    "options":[{"value":"m-2","name":"Two","description":""}]}],
+                "commands":[],"images":false,"cwd":"/home/someone/repo"}),
+        );
+        let set = json!({"channel":"bac:agent-set-control",
+            "params":{"sessionId":"t-1","controlId":"model","value":"m-2"}});
+        assert_eq!(
+            invoke(&mut ws, set.clone()),
+            json!({"ok":true,"value":{"hostId":host_id,"sessionId":"t-1","controls":{
+                "agent":{"id":"agy","name":"Antigravity","version":"1.5.9"},"revision":2,
+                "controls":[{"id":"model","kind":"model","name":"Model","description":"",
+                    "value":"m-2","options":[{"value":"m-2","name":"Two","description":""}]}],
+                "commands":[],"images":false}}})
+        );
+
+        // The sidecar was asked under its own method names, with its own parameter names.
+        let asked = json!([
+            {"method":"bac:agents.list","params":{}},
+            {"method":"bac:agents.sessions","params":{"id":"agy","cwd":"/repo"}},
+            {"method":"bac:agents.controls","params":{"sessionId":"t-1"}},
+            {"method":"bac:agents.setControl","params":{"sessionId":"t-1","id":"model","value":"m-2"}}
+        ]);
+        assert_eq!(fake.call("fixture.calls"), asked);
+
+        // What does not parse is refused before the sidecar is asked.
+        for refused in [
+            json!({"channel":"bac:agents","params":{"agentId":"agy"}}),
+            json!({"channel":"bac:agent-sessions","params":{"agentId":"agy"}}),
+            json!({"channel":"bac:agent-controls","params":{"sessionId":"t 1"}}),
+            json!({"channel":"bac:agent-set-control","params":{"sessionId":"t-1","controlId":"model"}}),
+            json!({"channel":"bac:agents","params":{},"args":[]}),
+        ] {
+            assert_eq!(
+                error(invoke(&mut ws, refused.clone())),
+                "INVALID_REQUEST",
+                "{refused}"
+            );
+        }
+        assert_eq!(fake.call("fixture.calls"), asked);
+
+        // A failure of the sidecar has one fixed reply, without what the sidecar said.
+        fake.fail(
+            "bac:agents.setControl",
+            "spawn /home/someone/bin/agy ENOENT",
+        );
+        let failed = invoke(&mut ws, set);
+        assert_eq!(
+            failed,
+            json!({"ok":false,"error":{"code":"AGENT_REQUEST_FAILED",
+                "message":"The host could not do this for the agent","retryable":false,
+                "details":{}}})
+        );
+        // An answer of another shape is this host's failure.
+        fake.answer("bac:agents.list", json!({"agents":[]}));
+        assert_eq!(error(invoke(&mut ws, list.clone())), "INTERNAL_ERROR");
+
+        // A connection of the older protocol cannot say hello, so it gets no agents.
+        let (mut v1, _, _) = connect(&host, false);
+        assert_eq!(error(invoke(&mut v1, list.clone())), "NOT_OPTED_IN");
+        assert_eq!(
+            error(invoke(
+                &mut v1,
+                json!({"channel":"bac:hello","params":{"protocol":"bac/1","minor":0}})
+            )),
+            "UNSUPPORTED_VERSION"
+        );
+        assert_eq!(error(invoke(&mut v1, list)), "NOT_OPTED_IN");
+        assert_eq!(fake.call("fixture.calls").as_array().unwrap().len(), 6);
+        v1.close(None).unwrap();
+        ws.close(None).unwrap();
+    }
+    #[test]
+    fn a_window_of_the_app_asks_its_host_over_the_apps_own_connection() {
+        let Some((host, fake)) =
+            fake_sidecar_host("a_window_of_the_app_asks_its_host_over_the_apps_own_connection")
+        else {
+            return;
+        };
+        // The app that shows the window is a second host, with its own data folder.
+        let app = TestHost::new();
+        let client = crate::remote_client::RustRemoteClientState::default();
+        let connect = || {
+            client
+                .connect(
+                    app.ctx.clone(),
+                    "127.0.0.1".into(),
+                    host.info["port"].as_u64().unwrap() as u16,
+                    host.info["token"].as_str().unwrap().into(),
+                    host.info["fingerprint"].as_str().unwrap().into(),
+                    Some("agents".into()),
+                    Some("window".into()),
+                )
+                .unwrap()
+        };
+        let ask = |op: &str, params: Value| {
+            crate::bac_agents_cmd::ask_host(&client, "window", op, params.as_object().unwrap())
+                .map_err(|error| error.message)
+        };
+        // Before the window is connected nothing is offered, and nothing is sent.
+        assert_eq!(ask("list", json!({})), Ok(Value::Null));
+        assert_eq!(connect()["capabilities"]["bac"]["protocol"], "bac/1");
+
+        fake.answer(
+            "bac:agents.list",
+            json!([{"id":"agy","name":"Antigravity","presets":["agy-agent","agy-agent-worktree"],
+                "command":"/home/someone/bin/agy","args":["acp"],"defaultCommand":"agy",
+                "defaultArgs":["acp"],"env":{"API_KEY":"k"},"path":"/home/someone/bin/agy",
+                "available":true,"custom":true,"signIn":"agy login"}]),
+        );
+        // The first request of the connection is refused until the app has said hello, which
+        // it does by itself. Its client leaves "args" out of these frames: a frame with it
+        // is refused, and so would the hello be.
+        let offered = json!([{"id":"agy","name":"Antigravity",
+            "presets":["agy-agent","agy-agent-worktree"],"available":true,"signIn":"agy login",
+            "remote":true}]);
+        assert_eq!(ask("list", json!({})), Ok(offered.clone()));
+
+        fake.answer(
+            "bac:agents.sessions",
+            json!([{"sdkSessionId":"s-1","timestamp":17,"preview":"first","messageCount":0}]),
+        );
+        assert_eq!(
+            ask("sessions", json!({"id":"agy","cwd":"/repo"})),
+            Ok(json!([{"sdkSessionId":"s-1","timestamp":17,"preview":"first"}]))
+        );
+        fake.answer("bac:agents.controls", Value::Null);
+        assert_eq!(ask("controls", json!({"sessionId":"t-1"})), Ok(Value::Null));
+        let controls = json!({"agent":{"id":"agy","name":"Antigravity","version":"1.5.9"},
+            "revision":2,"controls":[{"id":"model","kind":"model","name":"Model",
+                "description":"","value":"m-2",
+                "options":[{"value":"m-2","name":"Two","description":""}]}],
+            "commands":[],"images":false});
+        fake.answer("bac:agents.setControl", controls.clone());
+        let set = json!({"sessionId":"t-1","id":"model","value":"m-2"});
+        assert_eq!(ask("setControl", set.clone()), Ok(controls));
+
+        // How an agent is started is set on its own host, so that is not sent at all.
+        let asked = json!([
+            {"method":"bac:agents.list","params":{}},
+            {"method":"bac:agents.sessions","params":{"id":"agy","cwd":"/repo"}},
+            {"method":"bac:agents.controls","params":{"sessionId":"t-1"}},
+            {"method":"bac:agents.setControl","params":{"sessionId":"t-1","id":"model","value":"m-2"}}
+        ]);
+        assert_eq!(
+            ask("configure", json!({"id":"agy","settings":{"command":"x"}})),
+            Err("An agent of a remote host is set up on that host.".into())
+        );
+        assert_eq!(fake.call("fixture.calls"), asked);
+        // What the host could not do is said in the host's words, without the sidecar's.
+        fake.fail(
+            "bac:agents.setControl",
+            "spawn /home/someone/bin/agy ENOENT",
+        );
+        assert_eq!(
+            ask("setControl", set),
+            Err("The host could not do this for the agent".into())
+        );
+
+        // A session of such an agent is started as every agent's session is: the host hands
+        // the start to its sidecar with the session type the window asked for.
+        let options = json!({"cwd":"/repo","agentPreset":"agy-agent","permissionMode":"default"});
+        let started = client
+            .invoke(
+                "window",
+                "claude:start-session",
+                vec![json!("t-agy"), options.clone()],
+                Duration::from_secs(20),
+            )
+            .unwrap();
+        let start = json!({"method":"claude.startSession",
+            "params":{"sessionId":"t-agy","options":options}});
+        assert_eq!(started, start);
+        let calls = fake.call("fixture.calls");
+        assert_eq!(calls.as_array().unwrap().last(), Some(&start));
+
+        // A new connection has not said hello: the app says it again and gets its answer.
+        assert!(client.disconnect("window"));
+        assert_eq!(ask("list", json!({})), Ok(Value::Null));
+        connect();
+        assert_eq!(ask("list", json!({})), Ok(offered));
+    }
+    /// The runtime of the agents says what happens in a session with events. A host sends an
+    /// event to a remote client, and that client hands it to its windows, only when the
+    /// protocol names it; any other event would be lost without a word.
+    #[test]
+    fn every_event_of_the_agent_runtime_reaches_the_windows_of_a_remote_host() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../node-sidecar/src/bac");
+        let mut events = std::collections::BTreeSet::new();
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().and_then(|extension| extension.to_str()) != Some("mjs") {
+                continue;
+            }
+            let source = std::fs::read_to_string(&path).unwrap();
+            // The names are read where they are written as 'claude:name'. Written in any other
+            // way, a name would not be read here.
+            assert_eq!(
+                source.matches("claude:").count(),
+                source.matches("'claude:").count(),
+                "{} names an event in another way than 'claude:name'",
+                path.display()
+            );
+            for rest in source.split("'claude:").skip(1) {
+                let name = rest.split('\'').next().unwrap();
+                events.insert(format!("claude:{name}"));
+            }
+        }
+        for sent in [
+            "claude:message",
+            "claude:stream",
+            "claude:turn-end",
+            "claude:commands",
+        ] {
+            assert!(events.contains(sent), "{sent} is not among {events:?}");
+        }
+        let lost: Vec<_> = events
+            .iter()
+            .filter(|event| !crate::remote_core::is_proxied_remote_event(event))
+            .collect();
+        assert!(lost.is_empty(), "a remote window never hears of {lost:?}");
     }
     #[test]
     fn ws_add_terminal_appends_to_the_saved_profile_and_notifies_remote_clients() {
@@ -585,7 +865,8 @@ mod bac_tests {
         assert_eq!(
             first["value"]["features"],
             json!({
-                "workspaceRead":true,"workspaceAddTerminal":true,"sessionLocate":true,"gitObserve":false
+                "workspaceRead":true,"workspaceAddTerminal":true,"sessionLocate":true,"gitObserve":false,
+                "agents":true
             })
         );
         assert_eq!(

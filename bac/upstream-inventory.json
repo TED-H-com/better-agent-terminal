@@ -327,10 +327,24 @@
       "planReason": "Retain minimal module/startup wiring; the command itself is in src-tauri/src/bac/commands_agents.rs. Add bac-hook markers to the three older lines in a later reviewed change.",
       "added": 9,
       "removed": 0,
-      "digest": "f9572cd9b2914e57a685968551687971235b4490fe187deff12b2fc15c8e73f9",
+      "digest": "eef8677eb07a38fa2d8bb8f6d48cd4b567523b6b063d3b5322a01966f9d50d19",
       "hooks": [
         "agent-command",
         "agent-command-handler"
+      ]
+    },
+    {
+      "path": "src-tauri/src/remote_client.rs",
+      "kind": "hook",
+      "feature": "opt-in host contracts",
+      "reason": "One marked line where the client builds an invoke frame leaves `args` out of the frame of a `bac:` channel: the host contract refuses a frame with a key it does not name.",
+      "plan": "keep",
+      "planReason": "Retain the single call; what a frame of the contract holds is decided in the bac-host-contracts crate.",
+      "added": 2,
+      "removed": 0,
+      "digest": "d8ca8cbe476dc6445c92ae2174c033a87289d331f392c7e558e3907c90e4639d",
+      "hooks": [
+        "client-frame"
       ]
     },
     {

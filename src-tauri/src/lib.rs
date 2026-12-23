@@ -44,7 +44,7 @@ mod sidecar;
 #[cfg(feature = "desktop")]
 mod window_registry;
 // bac-hook: agent-command
-#[cfg(feature = "desktop")]
+#[cfg(any(feature = "desktop", test))]
 #[path = "bac/commands_agents.rs"]
 mod bac_agents_cmd;
 

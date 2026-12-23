@@ -23,8 +23,8 @@
   "failure": {
     "title": "{{name}} 沒有在執行",
     "titleUnknown": "這裡無法使用這個 Agent",
-    "not_offered": "這個視窗的主機不提供這個 Agent。目前它只能在這台電腦上執行，所以遠端設定檔的視窗無法啟動它。",
-    "agent_not_found": "這台主機找不到 {{name}} 的程式。請先安裝，或到「設定 → Agent」指定它的程式。",
+    "not_offered": "這個視窗的主機不提供這個 Agent：可能是主機上的 app 沒有這項功能，或這個視窗是經由另一台主機連過去的。",
+    "agent_not_found": "這個視窗的主機找不到 {{name}} 的程式。請在那台主機上安裝，或在那台主機的「設定 → Agent」指定它的程式。",
     "sign_in_required": "{{name}} 在這台主機上尚未登入。請在那裡的終端機執行下面的指令，然後再試一次：",
     "folder_not_found": "這個工作階段的資料夾不在這台主機上。",
     "model_not_offered": "這個終端機選用的模型不在 {{name}} 提供的清單裡。",
@@ -75,7 +75,8 @@
   "settings": {
     "title": "Antigravity 與 Grok Agent",
     "intro": "這些 Agent 各自以自己的程式在這台電腦上執行，登入狀態也各自獨立。新增它們的終端機和新增其他 Agent 用的是同一個選單。",
-    "notOffered": "這個視窗的主機不提供這些 Agent。目前它們只能在這台電腦上執行，所以無法從遠端設定檔的視窗設定。",
+    "introRemote": "這些 Agent 各自以自己的程式在這個視窗的主機上執行，登入狀態也各自留在那台主機上。新增它們的終端機和新增其他 Agent 用的是同一個選單。",
+    "notOffered": "這個視窗的主機不提供這些 Agent：可能是主機上的 app 沒有這項功能，或這個視窗是經由另一台主機連過去的。",
     "found": "位於 {{path}}",
     "missing": "在這台電腦上找不到「{{command}}」。",
     "changed": "已變更",
@@ -90,6 +91,10 @@
     "useDefaults": "恢復預設值",
     "check": "重新檢查",
     "signIn": "要登入，請在這台電腦的終端機執行「{{command}}」。",
+    "remoteInstalled": "主機上已安裝。",
+    "remoteMissing": "主機上找不到它的程式。",
+    "remoteSetup": "{{name}} 的啟動方式要在那台主機上 app 的「設定 → Agent」調整。",
+    "remoteSignIn": "要登入，請在那台主機的終端機執行「{{command}}」。",
     "argsError": "參數裡有引號沒有結束。",
     "envError": "環境變數的第 {{line}} 行不是 NAME=value，或變數名稱重複了。",
     "saveFailed": "設定沒有儲存：{{error}}"

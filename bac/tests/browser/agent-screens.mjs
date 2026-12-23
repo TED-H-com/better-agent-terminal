@@ -86,9 +86,18 @@ const saved = {
 }
 const terminalsSaved = () => JSON.parse(saved.workspace).terminals
 const terminalSaved = (id) => terminalsSaved().find((terminal) => terminal.id === id)
-// Whether the host of the window offers the agents. A window of a remote profile is answered as
-// if it did not: the list is not there, and the rest is refused.
+// Whether the host of the window offers the agents. A host that does not (the upstream app, or
+// an older one) is answered for as the app does: the list is not there, and the rest is refused.
 let offered = true
+// Whether the window is one of a remote host. The app then asks that host, which says what it
+// offers and never how an agent is started, and does not take how one is to be started.
+let remote = false
+async function askRemoteHost(op, params) {
+  if (op === 'configure') throw new Error('An agent of a remote host is set up on that host.')
+  const answer = await rig.call(`bac:agents.${op}`, params)
+  if (op !== 'list') return answer
+  return answer.map(({ id, name, presets, available, signIn }) => ({ id, name, presets, available, signIn, remote: true }))
+}
 const calls = []
 const session = (args, more = {}) => ({ sessionId: args.sessionId, ...more })
 async function app(cmd, args) {
@@ -107,6 +116,7 @@ async function app(cmd, args) {
         if (args.op === 'list') return null
         throw new Error('The host of this window does not offer these agents.')
       }
+      if (remote) return askRemoteHost(args.op, args.params ?? {})
       return rig.call(`bac:agents.${args.op}`, args.params ?? {})
     case 'claude_start_session': return rig.call('claude.startSession', session(args, { options: args.options ?? null }))
     case 'claude_get_session_state': return rig.call('claude.getSessionState', session(args))
@@ -540,6 +550,47 @@ await step('a page that is loaded again shows the session that is running, witho
   await answered('Still here')
   await idle()
   await shot('loaded-again')
+})
+
+await step('a window of a remote host shows the agents of that host, and not how they are started', async () => {
+  const starts = of('claude_start_session').length
+  const asked = of('bac_agents').length
+  remote = true
+  await sending
+  await page.reload()
+  await panel.waitFor({ timeout: 20_000 })
+  await until(() => input.isEnabled(), 'the message box is open')
+  expect(of('claude_start_session').length === starts, 'the session that runs on the host is shown, without a start')
+  await say('say:Hello from the host')
+  await answered('Hello from the host')
+  await idle()
+  await page.locator('.thumbnail-add-btn').click()
+  const menu = page.locator('.thumbnail-add-menu')
+  await menu.waitFor({ timeout: 10_000 })
+  const items = (await menu.locator('.thumbnail-add-menu-item').allInnerTexts()).map((item) => item.replace(/\s+/g, ' ').trim())
+  expect(items.some((item) => item.endsWith('Antigravity Agent')) && items.some((item) => item.endsWith('Grok Agent')), `the menu lists the agents of the host: ${JSON.stringify(items)}`)
+  await page.locator('.thumbnail-add-btn').click()
+  await menu.waitFor({ state: 'detached', timeout: 10_000 })
+  await page.locator('.sidebar-footer-buttons .settings-btn').last().click()
+  await page.locator('.settings-panel').waitFor({ timeout: 10_000 })
+  const tabs = page.locator('.settings-tab-btn')
+  const section = page.locator('.bac-agent-settings')
+  for (let index = 0; index < (await tabs.count()) && (await section.count()) === 0; index += 1) await tabs.nth(index).click()
+  expect((await section.count()) === 2, `a block for each agent, saw ${await section.count()}`)
+  const block = section.filter({ hasText: 'Antigravity' })
+  await block.scrollIntoViewIfNeeded()
+  const text = await block.innerText()
+  const { signIn } = (await rig.call('bac:agents.list', {})).find((agent) => agent.id === 'agy')
+  expect(text.includes(texts.settings.remoteInstalled), `the block says that the host has the agent: ${text.slice(0, 300)}`)
+  expect(text.includes(named(texts.settings.remoteSetup, 'Antigravity')), 'and where it is set up')
+  expect(signIn && text.includes(texts.settings.remoteSignIn.replace('{{command}}', signIn)), 'and how to sign in there')
+  expect((await section.locator('input, textarea, button').count()) === 0, 'there is nothing to fill in and nothing to save')
+  const whole = await page.locator('.settings-panel').innerText()
+  expect(whole.includes(texts.settings.introRemote) && !whole.includes(texts.settings.intro), 'the section says that the agents run on the host')
+  expect(!of('bac_agents').slice(asked).some((call) => call.args.op === 'configure'), 'nothing was asked to be stored')
+  await shot('remote-host')
+  await page.locator('.settings-panel .close-btn').click()
+  await page.locator('.settings-panel').waitFor({ state: 'detached', timeout: 10_000 })
 })
 
 await step('a window whose host does not offer the agents starts nothing', async () => {

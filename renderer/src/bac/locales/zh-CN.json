@@ -23,8 +23,8 @@
   "failure": {
     "title": "{{name}} 没有在运行",
     "titleUnknown": "这里无法使用这个 Agent",
-    "not_offered": "这个窗口的主机不提供这个 Agent。目前它只能在这台电脑上运行，所以远程配置文件的窗口无法启动它。",
-    "agent_not_found": "这台主机找不到 {{name}} 的程序。请先安装，或到“设置 → Agent”指定它的程序。",
+    "not_offered": "这个窗口的主机不提供这个 Agent：可能是主机上的 app 没有这项功能，或这个窗口是经由另一台主机连过去的。",
+    "agent_not_found": "这个窗口的主机找不到 {{name}} 的程序。请在那台主机上安装，或在那台主机的“设置 → Agent”指定它的程序。",
     "sign_in_required": "{{name}} 在这台主机上尚未登录。请在那里的终端运行下面的命令，然后再试一次：",
     "folder_not_found": "这个会话的文件夹不在这台主机上。",
     "model_not_offered": "这个终端选用的模型不在 {{name}} 提供的列表里。",
@@ -75,7 +75,8 @@
   "settings": {
     "title": "Antigravity 与 Grok Agent",
     "intro": "这些 Agent 各自以自己的程序在这台电脑上运行，登录状态也各自独立。添加它们的终端和添加其他 Agent 用的是同一个菜单。",
-    "notOffered": "这个窗口的主机不提供这些 Agent。目前它们只能在这台电脑上运行，所以无法从远程配置文件的窗口设置。",
+    "introRemote": "这些 Agent 各自以自己的程序在这个窗口的主机上运行，登录状态也各自留在那台主机上。添加它们的终端和添加其他 Agent 用的是同一个菜单。",
+    "notOffered": "这个窗口的主机不提供这些 Agent：可能是主机上的 app 没有这项功能，或这个窗口是经由另一台主机连过去的。",
     "found": "位于 {{path}}",
     "missing": "在这台电脑上找不到“{{command}}”。",
     "changed": "已更改",
@@ -90,6 +91,10 @@
     "useDefaults": "恢复默认值",
     "check": "重新检查",
     "signIn": "要登录，请在这台电脑的终端运行“{{command}}”。",
+    "remoteInstalled": "主机上已安装。",
+    "remoteMissing": "主机上找不到它的程序。",
+    "remoteSetup": "{{name}} 的启动方式要在那台主机上 app 的“设置 → Agent”调整。",
+    "remoteSignIn": "要登录，请在那台主机的终端运行“{{command}}”。",
     "argsError": "参数里有引号没有结束。",
     "envError": "环境变量的第 {{line}} 行不是 NAME=value，或变量名称重复了。",
     "saveFailed": "设置没有保存：{{error}}"

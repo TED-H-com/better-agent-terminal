@@ -2,8 +2,8 @@
 
 Authentication adds only `capabilities.bac = {"protocol":"bac/1","minor":0}`
 to version 2 results. Authentication does no identity I/O. Version 1 is unchanged.
-`serverVersion` remains the upstream version. `workspaceRead`, `sessionLocate` and
-`workspaceAddTerminal` are true; `gitObserve` is false.
+`serverVersion` remains the upstream version. `workspaceRead`, `sessionLocate`,
+`workspaceAddTerminal` and `agents` are true; `gitObserve` is false.
 
 `bac:hello` takes `{protocol:"bac/1", minor:0, expectedHostId?:string}` in the
 existing invoke envelope. Validation order is shape, size, presence of `contextId`,
@@ -234,7 +234,7 @@ and `worktreeBranch`:
 - `id` and `workspaceId`: `Id` grammar (`valid_id`, 1–128 ASCII bytes in `[A-Za-z0-9_.:-]`).
 - `title` and `cwd`: non-empty UTF-8 strings without NUL (`\0`).
 - `type`: `"terminal"`.
-- `agentPreset`: `"claude-code"`, `"claude-code-worktree"`, `"codex-agent"`, or `"codex-agent-worktree"`.
+- `agentPreset`: `"claude-code"`, `"claude-code-worktree"`, `"codex-agent"`, `"codex-agent-worktree"`, `"agy-agent"`, `"agy-agent-worktree"`, `"grok-agent"`, or `"grok-agent-worktree"`.
 - `model`, `permissionMode`, and `worktreePath`: optional; when present and non-`null`, each must be a non-empty string without NUL.
 - `agentParams`: optional; when present and non-`null`, a JSON object of at most `AGENT_PARAMS_LIMIT` (`32`, in `bac_host_contracts::workspace`) entries with non-empty NUL-free string keys and NUL-free string values.
 - `worktreeBranch`: optional; may be omitted, `null`, or a non-empty string without NUL.
@@ -424,3 +424,83 @@ enforce the following guarantees:
   channel answers `NOT_OPTED_IN` before hello; after hello its params are parsed
   first, and a request that does not parse answers `INVALID_REQUEST` without
   running the append.
+
+## Agents that run in their own programs
+
+Antigravity and Grok run on the host as their own programs. Four channels of one
+feature, `agents`, tell a client that shows a window of the host what the host
+offers of them. `bac:hello` advertises `agents: true`; a host from before this
+feature has no such key, which a client reads as "not offered". A session of
+these agents is started, sent to and stopped with the session channels of every
+agent (`claude:start-session` and the rest) and the session types `agy-agent`,
+`agy-agent-worktree`, `grok-agent` and `grok-agent-worktree`; no channel of this
+section starts or ends one.
+
+| Channel | Params (exactly these keys) | Value |
+|---|---|---|
+| `bac:agents` | `{}` | `{ hostId, agents: [Agent] }` |
+| `bac:agent-sessions` | `{ agentId, cwd }` | `{ hostId, agentId, sessions: [Conversation] }` |
+| `bac:agent-controls` | `{ sessionId }` | `{ hostId, sessionId, controls: Controls or null }` |
+| `bac:agent-set-control` | `{ sessionId, controlId, value }` | `{ hostId, sessionId, controls: Controls or null }` |
+
+- `agentId` and `sessionId`: `Id` grammar (`valid_id`).
+- `cwd`: 1–`CWD_BYTES` (`4,096`) UTF-8 bytes without NUL, the folder on the host
+  whose earlier conversations are listed.
+- `controlId`: 1–`CONTROL_ID_BYTES` (`256`) UTF-8 bytes without NUL.
+- `value`: at most `CONTROL_VALUE_BYTES` (`1,024`) UTF-8 bytes without NUL.
+
+Invalid parameters return `INVALID_REQUEST` with a static `details.field`
+(`params`, `params.agentId`, `params.cwd`, `params.sessionId`,
+`params.controlId`, or `params.value`), before the host's runtime is asked.
+
+A value holds the fields named here and no others. What else the host's runtime
+knows of an agent (the program it starts, its arguments, its environment
+variables, where the program was found) does not leave the host:
+
+- `Agent`: `id`, `name`, `presets` (the session types that start it),
+  `available` (its program was found on the host), and `signIn` (what a user
+  runs in a terminal on the host to sign in, or `""`).
+- `Conversation`: `sdkSessionId`, `timestamp` (milliseconds since 1970, `0` when
+  not known), and `preview`, cut to `PREVIEW_BYTES` (`1,024`) bytes at a
+  character boundary. At most `SESSIONS_LIMIT` (`50`) are returned.
+- `Controls`, what a running session lets its user choose: `agent` (`id`,
+  `name`, nullable `version`), `revision`, `controls` (each `id`, `kind`,
+  `name`, `description`, nullable `value`, and `options` of `value`, `name`,
+  `description`), `commands` (each `name`, `description`, `argumentHint`), and
+  `images`. For a session that is not running it is `null`, which is not an
+  error.
+
+```json
+{"hostId":"h_0123456789abcdef0123456789abcdef","agents":[{"id":"agy","name":"Antigravity","presets":["agy-agent","agy-agent-worktree"],"available":true,"signIn":"agy login"}]}
+```
+
+Agent-specific operation errors:
+
+| Code | Message | Retryable | Details |
+|---|---|---|---|
+| `AGENT_REQUEST_FAILED` | `The host could not do this for the agent` | `false` | `{}` |
+
+`AGENT_REQUEST_FAILED` is the one reply to every failure of the host's runtime:
+the agent's program is not installed, the session does not run, the agent does
+not offer the value. What the runtime said can name a path on the host, so it is
+not passed on; the host writes one redacted line to stderr. An answer of the
+runtime that does not have the shape above is `INTERNAL_ERROR`.
+
+No channel changes how an agent is started. That is set on the host itself.
+
+A client of these channels:
+
+- reads `capabilities.bac` of the authentication result and sends none of them
+  to a host without it, which would hand the unknown name to its own runtime;
+- sends frames of `type`, `id`, `channel` and `params` without an `args` key,
+  because a frame with a key that the contract does not name is refused with
+  `INVALID_REQUEST`; `wire::client_frame` makes such a frame from the one that
+  upstream's client builds;
+- on `NOT_OPTED_IN` sends `bac:hello` once, reads `features.agents`, and repeats
+  the request once. The negotiation belongs to the connection, so the same
+  happens after a reconnect;
+- reads `UNKNOWN_CHANNEL`, `UNSUPPORTED_FEATURE` and `CONTEXT_NOT_SUPPORTED` (a
+  window that reaches its host through another host) as "not offered".
+
+Feature gate: `AGENTS_ENABLED` is `true`. The host answers on the thread of the
+invoke and waits up to 45 seconds for its runtime.

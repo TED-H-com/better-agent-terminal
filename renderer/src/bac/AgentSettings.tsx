@@ -1,5 +1,6 @@
 // The settings of the agents that run in their own programs: where each program is found, how
-// it is started, and how the user signs in to it.
+// it is started, and how the user signs in to it. For the agents of a remote host the app shows
+// what that host says of them; how they are started is set on the host itself.
 
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -81,9 +82,22 @@ function AgentLaunchForm({ agent }: { agent: OfferedAgent }) {
   )
 }
 
+function RemoteAgent({ agent }: { agent: OfferedAgent }) {
+  const { t } = useTranslation(BAC_NAMESPACE)
+  return (
+    <div className="bac-agent-settings">
+      <div className="bac-agent-settings-name">{agent.name}</div>
+      <p className="settings-hint">{agent.available ? t('settings.remoteInstalled') : t('settings.remoteMissing')}</p>
+      <p className="settings-hint">{t('settings.remoteSetup', { name: agent.name })}</p>
+      {agent.signIn && <p className="settings-hint">{t('settings.remoteSignIn', { command: agent.signIn })}</p>}
+    </div>
+  )
+}
+
 export function AgentSettings() {
   const { t } = useTranslation(BAC_NAMESPACE)
   const offered = useSyncExternalStore(subscribeOfferedAgents, offeredAgents)
+  const remote = offered.agents.some(agent => agent.remote)
 
   useEffect(() => {
     void refreshOfferedAgents()
@@ -92,9 +106,11 @@ export function AgentSettings() {
   return (
     <div className="settings-section">
       <h3>{t('settings.title')}</h3>
-      <p className="settings-hint">{t('settings.intro')}</p>
+      <p className="settings-hint">{remote ? t('settings.introRemote') : t('settings.intro')}</p>
       {offered.known && offered.agents.length === 0 && <p className="settings-hint">{t('settings.notOffered')}</p>}
-      {offered.agents.map(agent => <AgentLaunchForm key={agent.id} agent={agent} />)}
+      {offered.agents.map(agent => agent.remote
+        ? <RemoteAgent key={agent.id} agent={agent} />
+        : <AgentLaunchForm key={agent.id} agent={agent} />)}
       <button className="settings-btn" onClick={() => void refreshOfferedAgents()}>{t('settings.check')}</button>
     </div>
   )

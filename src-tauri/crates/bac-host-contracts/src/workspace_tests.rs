@@ -1566,3 +1566,46 @@ fn saved_windows_append_eligible_requires_single_readable_window_and_valid_docum
         &dup_terminals_doc
     ));
 }
+
+#[test]
+fn every_session_type_has_one_wire_name() {
+    let presets = [
+        (AgentPreset::ClaudeCode, "claude-code"),
+        (AgentPreset::ClaudeCodeWorktree, "claude-code-worktree"),
+        (AgentPreset::CodexAgent, "codex-agent"),
+        (AgentPreset::CodexAgentWorktree, "codex-agent-worktree"),
+        (AgentPreset::AgyAgent, "agy-agent"),
+        (AgentPreset::AgyAgentWorktree, "agy-agent-worktree"),
+        (AgentPreset::GrokAgent, "grok-agent"),
+        (AgentPreset::GrokAgentWorktree, "grok-agent-worktree"),
+    ];
+    for (preset, name) in presets {
+        assert_eq!(preset.as_str(), name);
+        assert_eq!(AgentPreset::from_wire(name), Some(preset));
+        assert_eq!(serde_json::to_value(preset).unwrap(), json!(name));
+        let terminal = json!({"id":"t","workspaceId":"w","title":"T","type":"terminal",
+            "cwd":"/repo","agentPreset":name});
+        let params = json!({"profileId":"default",
+            "expectedRevision":format!("sha256:{}", "0".repeat(64)),"terminal":terminal});
+        let Ok(Request::WorkspaceAddTerminal(request)) =
+            parse_request("bac:workspace-add-terminal", &params)
+        else {
+            panic!("{name} was not taken");
+        };
+        assert_eq!(request.terminal.agent_preset, preset);
+        assert_eq!(
+            normalize_registration(&request.terminal)["agentPreset"],
+            name
+        );
+    }
+    for unknown in [
+        "agy",
+        "grok-agent-",
+        "Agy-Agent",
+        "claude-channel",
+        "codex-fugu",
+        "",
+    ] {
+        assert_eq!(AgentPreset::from_wire(unknown), None, "{unknown}");
+    }
+}
