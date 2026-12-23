@@ -118,12 +118,16 @@ async function open(terminalId: string, conversation: Conversation): Promise<Ope
   if (conversation === 'kept') {
     const state = await liveState(terminalId)
     if (state) return { ok: true, agent, state, notLoaded: false }
-  } else if (conversation === 'restarted') {
-    await Promise.resolve(host.claude.stopSession(terminalId)).catch(() => {})
-  } else if (conversation === 'new') {
+  } else if (conversation === 'restarted' || conversation === 'new') {
     // A start for a session that is running is "looking at it again", so it is let go of first.
-    await Promise.resolve(host.claude.resetSession(terminalId)).catch(() => {})
-    workspaceStore.setTerminalSdkSessionId(terminalId, undefined)
+    // When that fails the session still runs, and a start would only show it again.
+    try {
+      if (conversation === 'restarted') await host.claude.stopSession(terminalId)
+      else await host.claude.resetSession(terminalId)
+    } catch (error) {
+      return failed(agent, 'start_failed', messageOf(error))
+    }
+    if (conversation === 'new') workspaceStore.setTerminalSdkSessionId(terminalId, undefined)
   }
 
   const folder = await sessionFolder(terminalId)

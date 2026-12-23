@@ -202,6 +202,26 @@ test('a restart ends the agent and loads the conversation of the terminal again'
   assert.equal(startOptions()[0].sdkSessionId, 'conversation-1')
 })
 
+test('a restart or a new conversation whose running session could not be let go of says so', async () => {
+  const fake = hostWith({ id: 'i2', sdkSessionId: 'conversation-1' })
+  fake.live = { agent: { id: 'agy' }, sdkSessionId: 'conversation-1' }
+  bridge.answer('claude_stop_session', () => { throw new Error('The host did not answer.') })
+  bridge.answer('claude_reset_session', () => { throw new Error('The host went away.') })
+
+  const restarted = await openAgentSession('i2', 'restarted')
+  assert.ok(!restarted.ok)
+  assert.deepEqual(restarted.failure, { code: 'start_failed', message: 'The host did not answer.', signIn: '' })
+  assert.deepEqual(asked(), ['bac_agents', 'claude_stop_session'])
+
+  bridge.forget()
+  const fresh = await openAgentSession('i2', 'new')
+  assert.ok(!fresh.ok)
+  assert.deepEqual(fresh.failure, { code: 'start_failed', message: 'The host went away.', signIn: '' })
+  assert.deepEqual(asked(), ['bac_agents', 'claude_reset_session'])
+  // The terminal keeps the conversation that still runs.
+  assert.equal(terminalOf('i2')?.sdkSessionId, 'conversation-1')
+})
+
 test('a conversation that could not be loaded is said to be replaced by a new one', async () => {
   const fake = hostWith({ id: 'j1', sdkSessionId: 'conversation-1' })
   fake.start = () => ({ ok: true, sdkSessionId: 'conversation-2', stale: true, requestedSdkSessionId: 'conversation-1' })
