@@ -877,6 +877,9 @@ async function begin(sessionId, options, loadId) {
       if (records.get(sessionId) === record) {
         closeConnection(record)
         records.delete(sessionId)
+        // A session that was there before stays as a stopped one, with what it was started with
+        // and its permission mode, so that the next message still reaches it.
+        if (before) remembered.set(sessionId, before)
       }
       return failed(asFailure(record, error))
     }

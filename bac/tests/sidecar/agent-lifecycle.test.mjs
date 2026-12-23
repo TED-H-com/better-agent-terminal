@@ -7,7 +7,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 
-import { call, closeAll, event, eventsOf, eventually, fake, mark, named, promptTurnId, shown, started, state, turn } from './harness.mjs'
+import { agents, call, closeAll, event, eventsOf, eventually, fake, mark, named, promptTurnId, runtime, shown, started, state, turn } from './harness.mjs'
 import { HISTORY_PAGE_MAX_BYTES, HISTORY_RESPONSE_MAX_BYTES } from '../../../node-sidecar/src/lib/history-page.mjs'
 
 after(closeAll)
@@ -240,6 +240,26 @@ test('a session started again in another folder is a new session there', async (
   const current = await state(sessionId)
   assert.equal(current.meta.cwd, elsewhere)
   assert.deepEqual(current.messages, [])
+})
+
+test('a session whose start in another place fails stays a stopped session with its mode', async () => {
+  const agent = fake()
+  const sessionId = await started(agent, { permissionMode: 'acceptEdits' })
+  await turn(sessionId, 'say:here')
+
+  // The agent of the other folder is not signed in.
+  const locked = fake({ FAKE_ACP_AUTH: '1' })
+  const moved = await call('claude.startSession', { sessionId, options: { cwd: locked.cwd, agentPreset: agent.preset } })
+  assert.equal(moved.code, 'sign_in_required')
+  assert.equal(runtime.ownsSession(sessionId), true)
+
+  // As after a stop, a message opens a new conversation in the folder it had, with the mode it had.
+  agents.__setAgentLauncherForTests(agent.id, agent.launcher)
+  const next = await turn(sessionId, 'say:still mine')
+  assert.equal(next.end.result, 'still mine')
+  const current = await state(sessionId)
+  assert.equal(current.meta.cwd, agent.cwd)
+  assert.equal(current.permissionMode, 'acceptEdits')
 })
 
 test('a timeline too large for one history event keeps its newest part', async () => {
