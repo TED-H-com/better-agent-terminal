@@ -38,6 +38,7 @@ if (!existsSync(join(pageRoot, 'index.html'))) cannotRun('the page is not built;
 const localeFile = join(repo, 'renderer/src/bac/locales', `${language}.json`)
 if (!existsSync(localeFile)) cannotRun(`"${language}" is not a language of the app`)
 const texts = JSON.parse(readFileSync(localeFile, 'utf8'))
+const { settings } = JSON.parse(readFileSync(join(repo, 'renderer/src/locales', `${language}.json`), 'utf8'))
 const given = process.env.BAC_PLAYWRIGHT
 if (!given) cannotRun('set BAC_PLAYWRIGHT to a Playwright package: its folder, or its index.mjs')
 const driver = resolve(/\.m?js$/.test(given) ? given : join(given, 'index.mjs'))
@@ -89,6 +90,9 @@ const terminalSaved = (id) => terminalsSaved().find((terminal) => terminal.id ==
 // Whether the host of the window offers the agents. A host that does not (the upstream app, or
 // an older one) is answered for as the app does: the list is not there, and the rest is refused.
 let offered = true
+// The desktop answers this locally, even in a window of a remote host.
+const withheld = () => 'this build is not an official release of the upstream application'
+let updatePolicy = withheld
 // Whether the window is one of a remote host. The app then asks that host, which says what it
 // offers and never how an agent is started, and does not take how one is to be started.
 let remote = false
@@ -112,6 +116,7 @@ async function app(cmd, args) {
     // The app's own list, which does not have the presets of these agents.
     case 'agent_get_supported_session_types': return ['claude-code', 'claude-code-worktree', 'codex-agent', 'codex-agent-worktree']
     case 'bac_agents':
+      if (args.op === 'updatePolicy') return updatePolicy()
       if (!offered) {
         if (args.op === 'list') return null
         throw new Error('The host of this window does not offer these agents.')
@@ -444,6 +449,50 @@ await step('a terminal of an agent that is not installed says so', async () => {
   expect(!(await input.isVisible()), 'there is no message box to type into')
   await shot('not-installed')
 })
+
+// Reopen General for each reply so the mounted section has to ask the desktop again.
+async function checkUpdateSection(reply, showControls, screenshot) {
+  let asked = false
+  updatePolicy = () => {
+    asked = true
+    return reply()
+  }
+  try {
+    await page.locator('.sidebar-footer-buttons .settings-btn').last().click()
+    const section = page.locator('.settings-panel .settings-section').filter({
+      has: page.getByText(settings.updates, { exact: true }),
+    })
+    const note = section.getByText(texts.updates.withheld, { exact: true })
+    const checkbox = section.getByRole('checkbox', { name: settings.autoUpdate, exact: true })
+    await until(async () => asked && (await note.isVisible() || await checkbox.isVisible()), 'the update policy is requested and displayed')
+    if (showControls) {
+      expect(await checkbox.isVisible(), 'the automatic update checkbox is shown')
+      expect(await section.locator('select:has(option[value="stable"])').isVisible(), 'the channel selector is shown')
+      expect(await section.getByRole('button', { name: settings.updateCheckNow, exact: true }).isVisible(), 'the check now button is shown')
+      expect(await note.count() === 0, 'the explanation is absent')
+    } else {
+      expect(await note.isVisible(), 'the localized update explanation is shown')
+      expect(await section.locator('input[type="checkbox"], select, button').count() === 0, 'no update controls are present')
+    }
+    await section.scrollIntoViewIfNeeded()
+    await shot(screenshot)
+    await page.locator('.settings-panel .close-btn').click()
+    await page.locator('.settings-panel').waitFor({ state: 'detached', timeout: 10_000 })
+    const updates = of('update_check', 'update_check_native', 'update_install')
+    expect(updates.length === 0, `no update commands since startup, saw ${updates.map(({ cmd }) => cmd)}`)
+  } finally {
+    updatePolicy = withheld
+  }
+}
+
+await step('Settings explains why this build does not update itself', () =>
+  checkUpdateSection(withheld, false, 'updates-withheld'))
+
+await step('Settings shows the original controls when updates are allowed', () =>
+  checkUpdateSection(() => null, true, 'updates-allowed'))
+
+await step('Settings keeps updates disabled when the policy request fails', () =>
+  checkUpdateSection(() => { throw new Error('Update policy unavailable') }, false, 'updates-rejected'))
 
 await step('the settings say where the agents are and store how one is started', async () => {
   await page.locator('.sidebar-footer-buttons .settings-btn').last().click()
