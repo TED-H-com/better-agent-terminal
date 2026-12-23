@@ -1352,6 +1352,27 @@ fn a_downloads_folder_taken_by_a_file_fails_and_keeps_the_file() {
 }
 
 #[test]
+fn a_copy_that_fails_leaves_nothing_in_downloads_or_staging() {
+    let rig = Staged::new();
+    fs::create_dir_all(rig.folder()).unwrap();
+    let staged = rig.save(BLOB, "report.json");
+    fs::write(&staged, "ours").unwrap();
+    let tried = RefCell::new(Vec::new());
+    // No second name can be made, and the staged file turns into a directory
+    // of the same name, so the copy into the new file fails part-way.
+    let done = rig.downloads.finish_with(BLOB, true, |from, candidate| {
+        tried.borrow_mut().push(candidate.to_path_buf());
+        fs::remove_file(from)?;
+        fs::create_dir(from)?;
+        Err(std::io::ErrorKind::Unsupported.into())
+    });
+    assert_eq!(done, Some(download::Done::Failed("report.json".into())));
+    assert_eq!(tried.into_inner(), [rig.folder().join("report.json")]);
+    assert!(listing(&rig.folder()).is_empty(), "nothing is left in Downloads");
+    assert!(rig.stages().is_empty(), "the staging directory is empty");
+}
+
+#[test]
 fn closing_the_window_removes_the_pending_staging_directories() {
     let rig = Staged::new();
     let first = rig.save(BLOB, "report.json");
