@@ -15,8 +15,7 @@ use crate::host_context::HostContext;
 use crate::remote_history::History;
 use serde_json::{json, Value};
 use std::fs::File;
-use std::io::{self, BufRead, BufReader};
-use std::path::Path;
+use std::io::{self, BufRead, BufReader, Read};
 
 /// A rollout line longer than this, newline included, is never held whole: it
 /// becomes one gap row.
@@ -67,8 +66,10 @@ pub(super) fn resume(
         .as_deref()
         .and_then(|path| codex_history_page_from_path(path, session_id, None))
         .unwrap_or_else(|| json!({ "items": [], "before": null, "hasMore": false }));
+    let newest = page["items"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let rollout = path.as_deref().map(File::open);
     let (installed, stats, error) =
-        install_with(state, path.as_deref(), session_id, thread_id, owner, &mut || {});
+        install_with(state, rollout, newest, session_id, thread_id, owner, &mut || {});
     log_codex(
         app,
         session_id,
@@ -89,21 +90,33 @@ pub(super) fn resume(
 /// Reads the whole rollout into a new history index and installs it, with the
 /// newest rows as `messages`, only into the session that `owner` identifies
 /// and only while that session is still bound to `thread_id`. The sessions
-/// lock is taken only for that check and the swap, never while reading.
+/// lock is taken only for that check and the swap, never while reading. When
+/// reading fails, it installs `newest`, the page that `resume` read, instead.
 pub(super) fn install_with(
     state: &CodexAppServerState,
-    path: Option<&Path>,
+    rollout: Option<io::Result<impl Read>>,
+    newest: &[Value],
     session_id: &str,
     thread_id: &str,
     owner: &History,
     after_batch: &mut dyn FnMut(),
 ) -> (bool, Stats, Option<io::Error>) {
     let mut ingest = Ingest::default();
-    // A read error keeps the rows read before it.
-    let error = path.and_then(|path| ingest.read(path, session_id, after_batch).err());
-    ingest.flush(ingest.flushable(KEEP_BYTES));
+    let error = rollout
+        .and_then(|rollout| rollout.and_then(|file| ingest.read(file, session_id, after_batch)).err());
     ingest.stats.rows = ingest.history.len() + ingest.converter.items.len();
-    let Ingest { history, converter, stats, .. } = ingest;
+    let stats = ingest.stats;
+    let (history, messages) = if error.is_none() {
+        ingest.flush(ingest.flushable(KEEP_BYTES));
+        (ingest.history, ingest.converter.items)
+    } else {
+        // A read error drops the rows read before it and installs the newest
+        // page alone, as a resume that read only that page did.
+        let split = newest.len().saturating_sub(MSG_BUFFER_CAP);
+        let history = History::default();
+        history.append(&newest[..split]);
+        (history, newest[split..].to_vec())
+    };
     let mut sessions = state.inner.sessions.lock().expect("codex sessions lock");
     // A stop, reset, new start or account change during the read replaced the
     // session, its history index or its thread; that session keeps its own.
@@ -113,7 +126,7 @@ pub(super) fn install_with(
                 && session.thread_id.as_deref() == Some(thread_id) =>
         {
             session.remote_history = history;
-            session.messages = converter.items;
+            session.messages = messages;
             true
         }
         _ => false,
@@ -134,8 +147,8 @@ struct Ingest {
 }
 
 impl Ingest {
-    fn read(&mut self, path: &Path, session_id: &str, after_batch: &mut dyn FnMut()) -> io::Result<()> {
-        let mut reader = BufReader::with_capacity(READ_BYTES, File::open(path)?);
+    fn read(&mut self, rollout: impl Read, session_id: &str, after_batch: &mut dyn FnMut()) -> io::Result<()> {
+        let mut reader = BufReader::with_capacity(READ_BYTES, rollout);
         let mut line = Vec::new();
         loop {
             let start = self.stats.bytes;

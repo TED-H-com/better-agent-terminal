@@ -107,7 +107,7 @@ fn resumed_rollout_offers_every_row_through_the_history_index() {
     assert_eq!(rows, 10_000);
     let (state, owner) = rollout_resume_target();
     let (installed, stats, error) =
-        rollout_history::install_with(&state, Some(&path), "session-1", "thread-1", &owner, &mut || {});
+        rollout_history::install_with(&state, Some(fs::File::open(&path)), &[], "session-1", "thread-1", &owner, &mut || {});
     assert!(installed && error.is_none());
 
     let (page, paged) = rollout_rows_from_newest_to_first(&state);
@@ -165,7 +165,7 @@ fn oversized_rollout_line_becomes_one_gap_row() {
 
     let (state, owner) = rollout_resume_target();
     let (installed, stats, error) =
-        rollout_history::install_with(&state, Some(&path), "session-1", "thread-1", &owner, &mut || {});
+        rollout_history::install_with(&state, Some(fs::File::open(&path)), &[], "session-1", "thread-1", &owner, &mut || {});
     assert!(installed && error.is_none());
     let (page, rows) = rollout_rows_from_newest_to_first(&state);
     assert_eq!(page["total"], 7);
@@ -213,7 +213,7 @@ fn small_rollout_resumes_as_on_the_base() {
     assert_eq!(base_items.len(), 8);
     let (state, owner) = rollout_resume_target();
     let (installed, _, error) =
-        rollout_history::install_with(&state, Some(&path), "session-1", "thread-1", &owner, &mut || {});
+        rollout_history::install_with(&state, Some(fs::File::open(&path)), &[], "session-1", "thread-1", &owner, &mut || {});
     assert!(installed && error.is_none());
     let (on_disk, messages) = installed_rollout(&state);
     assert_eq!(on_disk, 0);
@@ -231,7 +231,7 @@ fn large_rollout_rows_stay_within_the_pending_budget() {
     let rows = crate::transcript_file::tests::large_fixture(&path, 48, true);
     let (state, owner) = rollout_resume_target();
     let (installed, stats, error) =
-        rollout_history::install_with(&state, Some(&path), "session-1", "thread-1", &owner, &mut || {});
+        rollout_history::install_with(&state, Some(fs::File::open(&path)), &[], "session-1", "thread-1", &owner, &mut || {});
     assert!(installed && error.is_none());
     let line = fs::metadata(&path).unwrap().len() as usize / rows;
     assert!(
@@ -287,7 +287,8 @@ fn ingestion_never_installs_into_a_stopped_reset_or_rebound_session() {
         let mut batches = 0;
         let (installed, _, _) = rollout_history::install_with(
             &state,
-            Some(&path),
+            Some(fs::File::open(&path)),
+            &[],
             "session-1",
             "thread-1",
             &owner,
@@ -312,7 +313,7 @@ fn ingestion_never_installs_into_a_stopped_reset_or_rebound_session() {
     // Without interruption the same read installs.
     let (state, owner) = rollout_resume_target();
     let (installed, _, _) =
-        rollout_history::install_with(&state, Some(&path), "session-1", "thread-1", &owner, &mut || {});
+        rollout_history::install_with(&state, Some(fs::File::open(&path)), &[], "session-1", "thread-1", &owner, &mut || {});
     assert!(installed);
     fs::remove_dir_all(dir).ok();
 }
@@ -361,6 +362,62 @@ fn claude_history_event_of_a_resumed_session_stays_bounded() {
     assert_eq!(items[0]["remotePage"]["total"], rows);
     assert_eq!(items.last().unwrap()["content"], "answer 1665");
     drop(captured);
+    fs::remove_dir_all(dir).ok();
+}
+
+/// A rollout whose reading fails after `left` bytes, as a disk error in the
+/// middle of the file would.
+struct FailingRollout {
+    file: fs::File,
+    left: usize,
+}
+
+impl std::io::Read for FailingRollout {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        if self.left == 0 {
+            return Err(std::io::Error::other("injected read error"));
+        }
+        let n = buf.len().min(self.left);
+        let n = std::io::Read::read(&mut self.file, &mut buf[..n])?;
+        self.left -= n;
+        Ok(n)
+    }
+}
+
+#[test]
+fn read_error_in_the_middle_of_a_rollout_installs_the_newest_page() {
+    let dir = rollout_scratch("read-error");
+    let path = dir.join("rollout-thread-1.jsonl");
+    let mut out = std::io::BufWriter::new(fs::File::create(&path).unwrap());
+    for i in 0..2000 {
+        let line = rollout_line("event_msg", json!({ "type": "agent_message", "message": format!("row {i}") }));
+        writeln!(out, "{line}").unwrap();
+    }
+    out.flush().unwrap();
+    drop(out);
+    // The page that the claude:history event shows, with more rows than stay
+    // in memory.
+    let page = codex_history_page_from_path(&path, "session-1", None).unwrap();
+    let newest = page["items"].as_array().unwrap().clone();
+    assert!(newest.len() > MSG_BUFFER_CAP);
+    assert_eq!(newest.last().unwrap()["content"], "row 1999");
+
+    let (state, owner) = rollout_resume_target();
+    let half = fs::metadata(&path).unwrap().len() as usize / 2;
+    let rollout = FailingRollout { file: fs::File::open(&path).unwrap(), left: half };
+    let (installed, stats, error) =
+        rollout_history::install_with(&state, Some(Ok(rollout)), &newest, "session-1", "thread-1", &owner, &mut || {});
+    assert!(installed);
+    assert_eq!(error.expect("read error").to_string(), "injected read error");
+    assert!(stats.lines > 0 && stats.bytes as usize <= half);
+    // What a resume installed before it read the whole rollout: the page, its
+    // newest rows in memory and the older ones in the history index.
+    let (on_disk, messages) = installed_rollout(&state);
+    assert_eq!((on_disk, messages.len()), (newest.len() - MSG_BUFFER_CAP, MSG_BUFFER_CAP));
+    assert_eq!(messages.last().unwrap()["content"], "row 1999");
+    let (remote, rows) = rollout_rows_from_newest_to_first(&state);
+    assert_eq!(remote["total"], newest.len());
+    assert_eq!(rows, newest);
     fs::remove_dir_all(dir).ok();
 }
 
@@ -419,7 +476,7 @@ fn measure_rollout_resume(label: &str, path: &Path) -> u64 {
     let rss = rollout_rss_kib("VmRSS:");
     let started = Instant::now();
     let (installed, stats, error) =
-        rollout_history::install_with(&state, Some(path), "session-1", "thread-1", &owner, &mut || {});
+        rollout_history::install_with(&state, Some(fs::File::open(path)), &[], "session-1", "thread-1", &owner, &mut || {});
     let secs = started.elapsed().as_secs_f64();
     assert!(installed && error.is_none());
     let peak_rss = rollout_rss_kib("VmHWM:");
