@@ -377,3 +377,21 @@ test('a message is handed over with its id, and the answer of the host says whet
   assert.deepEqual(await handed({ ok: false, error: 'Antigravity does not take images.', code: 'agent_failed' }), { kind: 'notSent' })
   assert.deepEqual(await handed(() => { throw new Error('the app is not answering') }), { kind: 'failed', error: 'the app is not answering' })
 })
+
+test('a message that waits behind a turn longer than the host waits for an answer is still waiting', async () => {
+  hostWith({ id: 'm2' })
+  const handed = (error: string, queued: boolean) => {
+    bridge.answer('claude_send_message', () => { throw new Error(error) })
+    return handOverMessage('m2', 'later', [], 'user-2', { queued })
+  }
+
+  // The session has it and runs it after the turn, or tells the windows that it dropped it: the
+  // words are not put back into the box, where sending them again would run them twice.
+  assert.deepEqual(await handed('sidecar: timeout waiting for claude.sendMessage', true), { kind: 'waiting' })
+  assert.deepEqual(await handed('Remote invoke timeout: agent:send-message', true), { kind: 'waiting' })
+  // Without a turn before it the message would have been answered long before.
+  assert.deepEqual(await handed('sidecar: timeout waiting for claude.sendMessage', false),
+    { kind: 'failed', error: 'sidecar: timeout waiting for claude.sendMessage' })
+  assert.deepEqual(await handed('sidecar: channel closed for claude.sendMessage', true),
+    { kind: 'failed', error: 'sidecar: channel closed for claude.sendMessage' })
+})

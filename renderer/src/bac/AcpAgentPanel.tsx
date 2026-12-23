@@ -290,6 +290,8 @@ export const AcpAgentPanel = memo(function AcpAgentPanel({
 
   const name = agent?.name ?? preset?.name ?? ''
   const ready = phase.kind === 'ready'
+  // A turn is in flight: a message sent now waits for it.
+  const running = timeline.running
 
   useEffect(() => {
     const on = (make: (value: unknown) => AgentEvent) => (id: string, value: unknown) => {
@@ -410,8 +412,10 @@ export const AcpAgentPanel = memo(function AcpAgentPanel({
     setNotice(null)
     setNotLoaded(false)
     dispatch({ type: 'sending', id, content: shown || ' ', at: Date.now() })
-    const handed = await handOverMessage(sessionId, text, images, id)
-    if (handed.kind === 'sent') return true
+    const handed = await handOverMessage(sessionId, text, images, id, { queued: running })
+    // A message that still waits keeps the row the session gave it; what the session tells
+    // later settles it.
+    if (handed.kind === 'sent' || handed.kind === 'waiting') return true
     if (handed.kind === 'notSent') {
       // The words go back into the box; the row stays, marked as not sent.
       dispatch({ type: 'notSent', id })
@@ -424,7 +428,7 @@ export const AcpAgentPanel = memo(function AcpAgentPanel({
       setPhase({ kind: 'failed', failure: { code: 'agent_failed', message: handed.error, signIn: '' } })
     }
     return false
-  }, [sessionId])
+  }, [running, sessionId])
 
   const cycleMode = () => {
     const next = PERMISSION_MODES[((PERMISSION_MODES as readonly string[]).indexOf(timeline.permissionMode) + 1) % PERMISSION_MODES.length]

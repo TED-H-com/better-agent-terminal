@@ -183,18 +183,33 @@ export function openAgentSession(terminalId: string, conversation: Conversation 
 }
 
 /**
- * What came of a message handed to the host: the agent has it or it waits behind the running turn
- * ('sent'); the host answered that it never reached the agent ('notSent'); or the host could not
- * be asked ('failed').
+ * What came of a message handed to the host: the agent has it ('sent'); it still waits behind the
+ * running turn, after the host stopped waiting for the answer ('waiting'); the host answered that
+ * it never reached the agent ('notSent'); or the host could not be asked ('failed').
  */
-export type HandOver = { kind: 'sent' } | { kind: 'notSent' } | { kind: 'failed'; error: string }
+export type HandOver = { kind: 'sent' } | { kind: 'waiting' } | { kind: 'notSent' } | { kind: 'failed'; error: string }
 
-export async function handOverMessage(terminalId: string, words: string, images: string[], id: string): Promise<HandOver> {
+// What the host says when it stopped waiting for the answer: this computer's, or that of the
+// connection to a remote host. Both wait five minutes.
+const HOST_STOPPED_WAITING = /^(?:sidecar: timeout waiting for |Remote invoke timeout: )/
+
+/**
+ * Hands a message to the host. `queued`: a turn is running, so the message waits for it, and the
+ * host answers only once the agent has the message.
+ */
+export async function handOverMessage(
+  terminalId: string, words: string, images: string[], id: string, { queued = false }: { queued?: boolean } = {},
+): Promise<HandOver> {
   let answer: unknown
   try {
     answer = await host.claude.sendMessage(terminalId, words, images.length ? images : undefined, undefined, { id })
   } catch (error) {
-    return { kind: 'failed', error: messageOf(error) }
+    const message = messageOf(error)
+    // Behind a turn longer than the host waits, a message is still in the session's hands: it runs
+    // after that turn, or the session tells the windows that it dropped it. Sent again, it would
+    // run twice.
+    if (queued && HOST_STOPPED_WAITING.test(message)) return { kind: 'waiting' }
+    return { kind: 'failed', error: message }
   }
   // The host answers "not ok" only for a message the agent never got: dropped while it waited
   // behind a turn, its session stopped, or refused before it was handed over.
