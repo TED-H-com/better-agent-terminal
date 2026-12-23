@@ -164,7 +164,7 @@
       "feature": "archive paging and Codex resume transport",
       "reason": "Panel owns the rollout before cursor, older-history loading and resume return handling for hosts that do not advertise their own scrollback; the button is hidden once a host supplies its history key.",
       "plan": "drop-when-upstream-has-it",
-      "planReason": "Upstream v3.2.22 pages earlier rows from a host-owned index. Remove this delta once the host feeds the whole rollout into that index in bounded memory.",
+      "planReason": "Upstream v3.2.22 pages earlier rows from the host-owned index only for remote and headless clients; a desktop window on this computer receives the original claude:history payload, which here carries only the newest bounded page, so this cursor is its only way to older rows. The host now feeds the whole rollout into that index; remove this delta once upstream offers the index's history key to desktop windows too.",
       "added": 29,
       "removed": 2,
       "digest": "33d1564e967a5aeeee75992d92974a2b35ac70c085cbeede12031d5f3afc6da0"
@@ -499,7 +499,7 @@
       "feature": "archive paging and Codex resume transport",
       "reason": "Existing source-shape assertion accepts the additive before cursor return type.",
       "plan": "drop-when-upstream-has-it",
-      "planReason": "Drop this assertion delta together with the panel's rollout cursor, once the host feeds upstream's history index.",
+      "planReason": "Drop this assertion delta together with the panel's rollout cursor, once upstream offers the history index's key to desktop windows on this computer.",
       "added": 1,
       "removed": 1,
       "digest": "425c040110447dad4dfa6f99d617dab469850f1ddf39b03b74a9f7e127f84104"
