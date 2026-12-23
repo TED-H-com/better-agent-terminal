@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { bridge } from './bridge.ts' // first: it stands in for the app
-import { openAgentSession } from '../../../renderer/src/bac/agent-session.ts'
+import { handOverMessage, openAgentSession } from '../../../renderer/src/bac/agent-session.ts'
 import { settingsStore } from '../../../renderer/src/stores/settings-store.ts'
 import { workspaceStore } from '../../../renderer/src/stores/workspace-store.ts'
 
@@ -358,4 +358,22 @@ test('an opening tells of what went wrong in place of throwing, and the next one
 
   assert.deepEqual(result, { ok: false, agent: null, failure: { code: 'start_failed', message: 'the store broke', signIn: '' } })
   assert.equal((await openAgentSession('o1')).ok, true)
+})
+
+test('a message is handed over with its id, and the answer of the host says whether it reached the agent', async () => {
+  hostWith({ id: 'm1' })
+  const handed = (answer: unknown) => {
+    bridge.answer('claude_send_message', answer)
+    return handOverMessage('m1', 'hello', [], 'user-1')
+  }
+
+  assert.deepEqual(await handed({ ok: true, accepted: true, queued: false }), { kind: 'sent' })
+  const [call] = bridge.of('claude_send_message')
+  assert.deepEqual([call.args.sessionId, call.args.prompt, call.args.clientMessageId], ['m1', 'hello', 'user-1'])
+  assert.deepEqual(await handed({ ok: true, accepted: true, queued: true }), { kind: 'sent' })
+  // Dropped while it waited behind a turn, its session stopped, or refused before the agent had it.
+  assert.deepEqual(await handed({ ok: false, cancelled: true }), { kind: 'notSent' })
+  assert.deepEqual(await handed({ ok: false, error: 'session stopped' }), { kind: 'notSent' })
+  assert.deepEqual(await handed({ ok: false, error: 'Antigravity does not take images.', code: 'agent_failed' }), { kind: 'notSent' })
+  assert.deepEqual(await handed(() => { throw new Error('the app is not answering') }), { kind: 'failed', error: 'the app is not answering' })
 })

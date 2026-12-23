@@ -1196,8 +1196,9 @@ function promptBlocks(record, params) {
   ]
 }
 
+// Shows what the user sent at once, also while it waits behind a running turn. Returns the row.
 function echoUser(record, params) {
-  if (params.suppressUserEcho === true) return
+  if (params.suppressUserEcho === true) return null
   const prompt = typeof params.prompt === 'string' ? params.prompt : ''
   const count = Array.isArray(params.images) ? params.images.length : 0
   const content = typeof params.displayPrompt === 'string'
@@ -1212,6 +1213,16 @@ function echoUser(record, params) {
   }
   appendSessionMessage(record, message)
   sendEvent('claude:message', { sessionId: record.sessionId, message })
+  return message
+}
+
+// A message that was shown at once and then dropped before the agent had it leaves the timeline.
+// The clients that show it are told by its row marked as not sent, which takes the row's place.
+function withdrawEcho(record, message) {
+  if (!message) return
+  const index = record.messages.lastIndexOf(message)
+  if (index !== -1) record.messages.splice(index, 1)
+  sendEvent('claude:message', { sessionId: record.sessionId, message: { ...message, status: 'failed' } })
 }
 
 function endTurn(record, turn, outcome) {
@@ -1341,7 +1352,7 @@ export async function send(params) {
     record.clientMessageRequests.set(requestId, { status: 'pending', acceptedAt: Date.now() })
   }
   const finishInput = beginNativeInput(record)
-  echoUser(record, params)
+  const echo = echoUser(record, params)
   const wasQueued = Boolean(record.sendQueue)
   const cancelToken = { cancelled: false }
   record.pendingSendCancel = cancelToken
@@ -1349,8 +1360,12 @@ export async function send(params) {
   let acknowledged = false
   const accepted = new Promise((resolve) => { markAccepted = resolve })
   const run = (record.sendQueue || Promise.resolve()).catch(() => {}).then(() => {
+    // A stopped session tells nothing more (see endTurn); its clients let go of it.
     if (records.get(sessionId) !== record) return { ok: false, error: 'session stopped' }
-    if (cancelToken.cancelled) return { ok: false, cancelled: true }
+    if (cancelToken.cancelled) {
+      withdrawEcho(record, echo)
+      return { ok: false, cancelled: true }
+    }
     return runTurn(record, params, () => {
       acknowledged = true
       markAccepted()

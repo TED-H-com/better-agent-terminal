@@ -106,6 +106,8 @@ export type AgentEvent =
   | { type: 'reset' }
   | { type: 'sending'; id: string; content: string; at: number }
   | { type: 'sendFailed'; id: string; error: string; at: number }
+  /** The host answered that the message never reached the agent. */
+  | { type: 'notSent'; id: string }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -320,6 +322,16 @@ export function reduceTimeline(timeline: AgentTimeline, event: AgentEvent): Agen
       // A message the session has taken is not marked: its failure is told by the session.
       if (message?.status === 'sending') items[index] = { ...message, status: 'failed' }
       items.push(systemMessage(`error-${event.at}-${items.length}`, `Error: ${event.error}`, event.at))
+      return { ...timeline, items }
+    }
+    case 'notSent': {
+      // Marked also when the session's copy has taken the row's place: the session took the
+      // message, but dropped it before the agent had it. Why is the session's to tell, if anything.
+      const index = lastIndexOfId(timeline.items, event.id, false)
+      const message = index < 0 ? null : (timeline.items[index] as ClaudeMessage)
+      if (message?.role !== 'user' || message.status === 'failed') return timeline
+      const items = timeline.items.slice()
+      items[index] = { ...message, status: 'failed' }
       return { ...timeline, items }
     }
   }

@@ -1,6 +1,6 @@
 // How a terminal of these agents gets its session: the one that is running on the host, the
-// conversation the terminal had before, or a new one. No React here, so the rules can be tested
-// against the commands the app is asked to run.
+// conversation the terminal had before, or a new one; and what came of a message handed to it. No
+// React here, so the rules can be tested against the commands the app is asked to run.
 
 import { host } from '../host-api'
 import { settingsStore } from '../stores/settings-store'
@@ -180,4 +180,23 @@ export function openAgentSession(terminalId: string, conversation: Conversation 
   opening.set(terminalId, next)
   void next.then(() => { if (opening.get(terminalId) === next) opening.delete(terminalId) })
   return next
+}
+
+/**
+ * What came of a message handed to the host: the agent has it or it waits behind the running turn
+ * ('sent'); the host answered that it never reached the agent ('notSent'); or the host could not
+ * be asked ('failed').
+ */
+export type HandOver = { kind: 'sent' } | { kind: 'notSent' } | { kind: 'failed'; error: string }
+
+export async function handOverMessage(terminalId: string, words: string, images: string[], id: string): Promise<HandOver> {
+  let answer: unknown
+  try {
+    answer = await host.claude.sendMessage(terminalId, words, images.length ? images : undefined, undefined, { id })
+  } catch (error) {
+    return { kind: 'failed', error: messageOf(error) }
+  }
+  // The host answers "not ok" only for a message the agent never got: dropped while it waited
+  // behind a turn, its session stopped, or refused before it was handed over.
+  return isRecord(answer) && answer.ok === false ? { kind: 'notSent' } : { kind: 'sent' }
 }

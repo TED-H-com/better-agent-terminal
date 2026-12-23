@@ -17,7 +17,7 @@ import { getAgentPreset } from '../types/agent-presets'
 import { AgentMessageBox } from './AgentMessageBox'
 import { AgentTimelineRow } from './AgentTimelineRows'
 import {
-  FAILURE_CODES, liveState, messageOf, openAgentSession, PERMISSION_MODES,
+  FAILURE_CODES, handOverMessage, liveState, messageOf, openAgentSession, PERMISSION_MODES,
   type Conversation, type SessionFailure,
 } from './agent-session'
 import { EMPTY_TIMELINE, reduceTimeline, toolSummary, type AgentEvent, type AgentPermission, type TimelineFilter } from './agent-timeline'
@@ -410,19 +410,20 @@ export const AcpAgentPanel = memo(function AcpAgentPanel({
     setNotice(null)
     setNotLoaded(false)
     dispatch({ type: 'sending', id, content: shown || ' ', at: Date.now() })
-    try {
-      await host.claude.sendMessage(sessionId, text, images.length ? images : undefined, undefined, { id })
-      return true
-    } catch (error) {
-      const message = messageOf(error)
-      dispatch({ type: 'sendFailed', id, error: message, at: Date.now() })
-      // A message that could not be handed over can mean that the host no longer has the
-      // session. Then the panel says so, and opening it again loads the conversation.
-      if (!(await liveState(sessionId)) && requestRef.current === asking) {
-        setPhase({ kind: 'failed', failure: { code: 'agent_failed', message, signIn: '' } })
-      }
+    const handed = await handOverMessage(sessionId, text, images, id)
+    if (handed.kind === 'sent') return true
+    if (handed.kind === 'notSent') {
+      // The words go back into the box; the row stays, marked as not sent.
+      dispatch({ type: 'notSent', id })
       return false
     }
+    dispatch({ type: 'sendFailed', id, error: handed.error, at: Date.now() })
+    // A message that could not be handed over can mean that the host no longer has the
+    // session. Then the panel says so, and opening it again loads the conversation.
+    if (!(await liveState(sessionId)) && requestRef.current === asking) {
+      setPhase({ kind: 'failed', failure: { code: 'agent_failed', message: handed.error, signIn: '' } })
+    }
+    return false
   }, [sessionId])
 
   const cycleMode = () => {

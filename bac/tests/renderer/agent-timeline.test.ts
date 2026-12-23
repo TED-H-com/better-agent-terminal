@@ -254,6 +254,27 @@ test('a message that could not be handed over is marked, with the reason after i
   assert.deepEqual(contents(timeline), ['user:hello', 'system:Error: the app is not answering', 'system:Error: another'])
 })
 
+test('a message that never reached the agent is marked, also when the session\'s copy took its place', () => {
+  const copy = { id: 'user-1', sessionId: 's', role: 'user', content: 'hello', timestamp: 11 }
+  let timeline = told([
+    { type: 'sending', id: 'user-1', content: 'hello', at: 10 },
+    { type: 'message', message: copy },
+    { type: 'notSent', id: 'user-1' },
+  ])
+  assert.equal((timeline.items[0] as { status?: string }).status, 'failed')
+  assert.deepEqual(contents(timeline), ['user:hello'], 'no error row: the session tells its own errors')
+  assert.equal(reduceTimeline(timeline, { type: 'notSent', id: 'user-1' }), timeline)
+  assert.equal(reduceTimeline(timeline, { type: 'notSent', id: 'user-unknown' }), timeline)
+
+  // The session tells the same of a message it dropped, by its copy marked as not sent.
+  timeline = told([{ type: 'message', message: copy }, { type: 'message', message: { ...copy, status: 'failed' } }])
+  assert.equal(timeline.items.length, 1)
+  assert.equal((timeline.items[0] as { status?: string }).status, 'failed')
+  // Only the user's own messages are marked.
+  const answer = told([{ type: 'message', message: { ...copy, role: 'assistant' } }])
+  assert.equal(reduceTimeline(answer, { type: 'notSent', id: 'user-1' }), answer)
+})
+
 test('the state of a session takes the place of everything, and what was missed is told after it', () => {
   const before = told([
     { type: 'message', message: user('old', 'from the conversation before') },

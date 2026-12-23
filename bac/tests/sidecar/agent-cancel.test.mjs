@@ -134,6 +134,36 @@ test('ending a turn also drops the message that waits behind it', async () => {
   assert.equal((await state(sessionId)).isStreaming, false)
 })
 
+test('a dropped message that waited behind a turn leaves the timeline and is told as not sent', async () => {
+  const agent = fake()
+  const sessionId = await started(agent)
+  const { from } = await running(sessionId, 'say:working\nwait')
+  const second = call('claude.sendMessage', { sessionId, prompt: 'say:second', clientMessageId: 'msg-second' })
+  const shownAtOnce = await event(sessionId, 'claude:message', { from, where: (item) => item.message.id === 'msg-second' })
+  assert.equal(shownAtOnce.message.status, undefined)
+
+  assert.deepEqual(await call('claude.interruptTurn', { sessionId }), { ok: true })
+  assert.deepEqual(await second, { ok: false, cancelled: true })
+  const told = await event(sessionId, 'claude:message', { from, where: (item) => item.message.id === 'msg-second' && item.message.status === 'failed' })
+  assert.deepEqual(told.message, { ...shownAtOnce.message, status: 'failed' })
+  await ended(sessionId, from)
+  assert.deepEqual(shown((await state(sessionId)).messages), [{ user: 'say:working\nwait' }, { assistant: 'working' }])
+  const again = await call('claude.clientResume', { sessionId })
+  assert.equal(again.items.some((item) => item.id === 'msg-second'), false)
+  assert.equal(agent.received('session/prompt').length, 1)
+
+  // A message dropped because its session was stopped tells nothing more: the clients let go of
+  // that session, and its id may soon belong to a new conversation.
+  await running(sessionId, 'say:again\nwait')
+  const third = call('claude.sendMessage', { sessionId, prompt: 'say:third', clientMessageId: 'msg-third' })
+  await event(sessionId, 'claude:message', { from, where: (item) => item.message.id === 'msg-third' })
+  const stopped = mark()
+  assert.deepEqual(await call('claude.stopSession', { sessionId }), { ok: true, existed: true })
+  assert.deepEqual(await third, { ok: false, error: 'session stopped' })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(eventsOf(sessionId, stopped), [])
+})
+
 test('a turn cancelled while the agent still starts ends without waiting for the agent', async () => {
   const agent = fake({ FAKE_ACP_SLOW_START: '1500' })
   const sessionId = await started(agent)
