@@ -426,10 +426,13 @@ export const AcpAgentPanel = memo(function AcpAgentPanel({
 
   const cycleMode = () => {
     const next = PERMISSION_MODES[((PERMISSION_MODES as readonly string[]).indexOf(timeline.permissionMode) + 1) % PERMISSION_MODES.length]
-    // Shown at once and kept for the next start; a running session is told as well.
+    // Shown at once and kept for the next start; a running session is told as well. When it
+    // could not be told, it keeps its mode until then, and the panel says so.
+    setNotice(null)
     dispatch({ type: 'modeChange', mode: next })
     workspaceStore.updateTerminalPermissionMode(sessionId, next)
-    void Promise.resolve(host.claude.setPermissionMode(sessionId, next)).catch(() => {})
+    void Promise.resolve(host.claude.setPermissionMode(sessionId, next))
+      .catch(error => setNotice(t('controls.failed', { name, error: messageOf(error) })))
   }
 
   const chooseControl = (control: AgentControl, value: string) => {

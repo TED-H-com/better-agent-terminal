@@ -120,6 +120,8 @@ function localDashboard(op) {
 
 const calls = []
 const session = (args, more = {}) => ({ sessionId: args.sessionId, ...more })
+// How many of the next mode changes the app does not get to the sidecar.
+let modeChangesLost = 0
 async function app(cmd, args) {
   calls.push({ cmd, args })
   switch (cmd) {
@@ -154,7 +156,12 @@ async function app(cmd, args) {
     case 'claude_stop_session': return rig.call('claude.stopSession', session(args))
     case 'claude_reset_session': return rig.call('claude.resetSession', session(args))
     case 'claude_resolve_permission': return rig.call('claude.resolvePermission', session(args, { toolUseId: args.toolUseId, result: args.result }))
-    case 'claude_set_permission_mode': return rig.call('claude.setPermissionMode', session(args, { mode: args.mode }))
+    case 'claude_set_permission_mode':
+      if (modeChangesLost > 0) {
+        modeChangesLost -= 1
+        throw new Error('The app did not answer.')
+      }
+      return rig.call('claude.setPermissionMode', session(args, { mode: args.mode }))
     // Everything else the page asks at its start is answered with nothing.
     default: return null
   }
@@ -390,6 +397,27 @@ await step('what the agent may do without asking is changed with a click', async
   await idle()
   expect((await panel.locator('.claude-permission-card').count()) === 0, 'an edit is not asked about any more')
   expect(agy.answers().length === 2, 'the agent was answered all the same')
+})
+
+await step('a mode change that does not reach the session is said, and the session keeps its mode', async () => {
+  const button = panel.locator('.claude-status-btn')
+  const notice = panel.locator('.bac-agent-notice-bar')
+  modeChangesLost = 1
+  await button.click()
+  await until(async () => (await notice.count()) === 1, 'the panel says that the change was not taken')
+  const [before, after] = named(texts.controls.failed, 'Antigravity').split('{{error}}')
+  const said = await notice.innerText()
+  expect(said === `${before}The app did not answer.${after}`, `the reason is said: ${said}`)
+  expect((await rig.state('t-agy')).permissionMode === 'acceptEdits', 'the session still accepts edits')
+  await shot('mode-not-taken')
+  // Back to the mode of the session; a change that is taken ends the notice.
+  for (const mode of ['dontAsk', 'default', 'acceptEdits']) {
+    await button.click()
+    await until(async () => (await rig.state('t-agy')).permissionMode === mode, `the session has ${mode}`)
+  }
+  await until(async () => (await notice.count()) === 0, 'nothing is said any more')
+  expect((await button.innerText()) === texts.mode.acceptEdits, 'the panel shows the mode of the session')
+  await until(() => terminalSaved('t-agy').permissionMode === 'acceptEdits', 'the terminal keeps the mode')
 })
 
 await step('a restart ends the agent and loads the conversation again', async () => {
