@@ -17,7 +17,8 @@ export interface AgentParamDefinition {
 
 function getCodexAgentParamDefinitions(): AgentParamDefinition[] {
   const settings = settingsStore.getSettings()
-  const dangerousMode = settings.allowBypassPermissions === true
+  // bac-hook: codex-new-profile
+  // Exposing a bypass option does not select it on a new profile.
   const defaultEffort = settings.defaultCodexEffort && CODEX_EFFORT_LEVELS.includes(settings.defaultCodexEffort)
     ? settings.defaultCodexEffort
     : 'high'
@@ -27,7 +28,7 @@ function getCodexAgentParamDefinitions(): AgentParamDefinition[] {
       key: 'sandboxMode',
       label: 'Codex sandbox mode',
       type: 'select',
-      defaultValue: dangerousMode ? 'danger-full-access' : 'workspace-write',
+      defaultValue: 'workspace-write',
       options: [
         { value: 'read-only', label: 'sandbox: read-only' },
         { value: 'workspace-write', label: 'sandbox: workspace-write' },
@@ -38,7 +39,7 @@ function getCodexAgentParamDefinitions(): AgentParamDefinition[] {
       key: 'approvalPolicy',
       label: 'Codex approval policy',
       type: 'select',
-      defaultValue: dangerousMode ? 'never' : 'on-request',
+      defaultValue: 'on-request',
       options: [
         { value: 'untrusted', label: 'approval: untrusted' },
         { value: 'on-request', label: 'approval: on-request' },

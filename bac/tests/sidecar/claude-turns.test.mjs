@@ -147,7 +147,7 @@ test('an error result ends the turn as an error without an SDK session', async (
   assert.deepEqual(record, { state: 'ended', turnId: record.turnId, reason: 'error', sdkSessionId: null })
 })
 
-test('a hard abort ends the turn once and its second terminal changes nothing', async () => {
+test('a hard abort ends the turn once even when the old SDK rejects', async () => {
   const started = deferred()
   const { sessionId } = await claudeSession(fakeSdk(async function* (turn) {
     if (turn.index === 0) {
@@ -165,8 +165,9 @@ test('a hard abort ends the turn once and its second terminal changes nothing', 
   await started.promise
   const turnId = openTurn(await turnOf(sessionId, 'op-abort'))
   assert.deepEqual(await call('claude.abortSession', { sessionId }), { ok: true })
-  assert.deepEqual(await terminalsUntil(sessionId, from, 2), [{ reason: 'aborted' }, { reason: 'aborted' }])
+  await terminalsUntil(sessionId, from, 1)
   await settled()
+  assert.deepEqual(terminals(sessionId, from), [{ reason: 'aborted' }])
   assert.deepEqual(await turnOf(sessionId, 'op-abort'), { state: 'ended', turnId, reason: 'aborted', sdkSessionId: null })
   assert.equal((await turns()).__claudeTurnsForTests().size(), before + 1)
   // The next prompt has its own turn, ended by its own terminal only.

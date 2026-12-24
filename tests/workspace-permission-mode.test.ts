@@ -43,9 +43,8 @@ async function main() {
   for (const mode of PERMISSION_MODES) {
     assert.equal(normalizePermissionMode(mode), mode, `${mode} is a real mode and must survive verbatim`)
   }
-  assert.equal(DEFAULT_PERMISSION_MODE, 'bypassPermissions',
-    'the fallback must stay bypassPermissions — persistence restores what users chose, '
-    + 'it does not re-default sessions that predate it')
+  // bac-hook: default-permission-test
+  assert.equal(DEFAULT_PERMISSION_MODE, 'default', 'unknown or missing modes must request approval')
   for (const junk of [undefined, null, '', 'plan-mode', 'PLAN', 42, {}, ['plan']]) {
     assert.equal(normalizePermissionMode(junk), DEFAULT_PERMISSION_MODE,
       `${JSON.stringify(junk) ?? 'undefined'} is not a mode and must not reach the sidecar`)

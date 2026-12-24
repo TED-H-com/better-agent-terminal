@@ -16,10 +16,9 @@ export const PERMISSION_MODES = [
 
 export type PermissionMode = typeof PERMISSION_MODES[number]
 
-// What a session falls back to when nothing was remembered. Kept as
-// bypassPermissions to match the behaviour every existing session already has —
-// persistence should restore what users chose, not quietly re-default them.
-export const DEFAULT_PERMISSION_MODE: PermissionMode = 'bypassPermissions'
+// bac-hook: default-permission
+// Preserve explicit choices. Missing or invalid modes require normal approvals.
+export const DEFAULT_PERMISSION_MODE: PermissionMode = 'default'
 
 export const PERMISSION_MODE_LABELS: Record<string, string> = {
   default: '✏ Ask before edits',

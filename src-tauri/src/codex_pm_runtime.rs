@@ -1189,6 +1189,8 @@ impl CodexAppServerState {
         let stderr = child.stderr.take().ok_or("PM_RUNTIME_PIPE_MISSING")?;
         let pending = Arc::new(PendingTable::default());
         let connection = Arc::new(CodexConnection {
+            // bac-hook: codex-pm-own-lifecycle
+            scope: None,
             stdin: Mutex::new(stdin),
             next_id: AtomicU64::new(0),
             pending: pending.clone(),

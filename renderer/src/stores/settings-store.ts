@@ -41,7 +41,8 @@ const defaultSettings: AppSettings = {
   defaultTerminalCount: 1,
   closeTerminalAfterProcessExit: false,
   createDefaultAgentTerminal: true,
-  allowBypassPermissions: true,
+  // bac-hook: explicit-bypass-only
+  allowBypassPermissions: false,
   allowFastMode: false,
   autoResumeAfterRateLimit: false,
   fastModeEpoch: 0,

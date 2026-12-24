@@ -71,7 +71,13 @@ test('every kind of answer selects the option it stands for', async () => {
     const id = `p${index}`
     const { from } = await asked(sessionId, `ask:${id}:file-${index}.txt`)
     assert.equal(await answer(sessionId, id, result), true)
-    assert.equal((await ended(sessionId, from)).reason, 'completed')
+    const end = await ended(sessionId, from)
+    const denied = expected.startsWith('refused')
+    assert.equal(end.reason, denied ? 'interrupted' : 'completed')
+    if (denied) {
+      assert.ok(end.turnId)
+      assert.deepEqual(named(eventsOf(sessionId, from), 'claude:result'), [])
+    }
     assert.deepEqual(outcomes(eventsOf(sessionId, from)), [expected], JSON.stringify(result))
   }
 })
@@ -119,7 +125,11 @@ test('a permission mode answers by itself only with an answer the agent offers',
 
   await call('claude.setPermissionMode', { sessionId, mode: 'dontAsk' })
   const refused = await turn(sessionId, 'ask:p5:c.txt')
+  assert.equal(refused.end.reason, 'interrupted')
   assert.deepEqual(prompts(refused.events), [])
+  const explained = await turn(sessionId, 'ask:p5b:c.txt\nsay:No changes made')
+  assert.equal(explained.end.reason, 'completed')
+  assert.equal(explained.end.result, 'No changes made')
   assert.deepEqual(outcomes(refused.events), ['refused by no-once'])
   // The agent offers no way to refuse here, so the mode cannot answer and the user is asked.
   const noRefusal = await asked(sessionId, 'askallow:p6:d.txt')
