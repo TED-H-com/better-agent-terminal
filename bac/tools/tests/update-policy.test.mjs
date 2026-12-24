@@ -27,3 +27,15 @@ test('the updater plugin exposes no direct IPC while updates are withheld', () =
   assert.equal(source.match(/tauri_plugin_updater::Builder/g)?.length, 1);
   assert.ok(source.includes('if bac_updates::WITHHELD_REASON.is_none() { builder = builder.plugin(tauri_plugin_updater::Builder::new().build()); }'));
 });
+
+test('suite packages keep a distinct identity and cannot install upstream releases', () => {
+  const config = JSON.parse(read('../tauri.conf.json'));
+  assert.equal(config.identifier, 'com.tedh.bat-suite');
+  assert.equal(config.productName, 'BAT Suite');
+  assert.equal(config.mainBinaryName, 'bat-suite');
+  assert.equal(config.bundle.createUpdaterArtifacts, false);
+  assert.equal(config.plugins.updater, undefined);
+  assert.doesNotMatch(commands, /tony1223\/better-agent-terminal/);
+  assert.match(commands, /TED-H-com\/better-agent-terminal\/releases/);
+  assert.match(read('app_data.rs'), /const ELECTRON_PRODUCT_NAME: &str = "BAT Suite"/);
+});

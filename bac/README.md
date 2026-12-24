@@ -110,7 +110,20 @@ This build does not update itself. The upstream release channel would replace it
 
 `src-tauri/src/bac/updates.rs` defines the policy. The marked hooks in `update_check`, `update_check_native` and `update_install` consult it before any update work. Remote requests use the same commands. The `update-plugin` hook in `src-tauri/src/lib.rs` also checks the policy before registering the updater plugin.
 
-Enabling updates requires a separate release channel with its own signing key and endpoints. Choosing that channel is a separate decision for the project owner.
+BAT Suite uses its own identifier `com.tedh.bat-suite` and private Linux packages.
+The installer switches between verified local versions. It preserves the original
+application, existing Dashboard choices and the separate suite profile. Only install
+an archive from your own build after checking its external checksum. Extract it and
+run `python3 -I suite-install.py` to install or update. Use
+`python3 -I suite-install.py --rollback` to restore the previous package and restart
+the app. The private bundle includes the frozen Connector runtime. Source builds
+still use **Choose…**. A signed in-app updater is unavailable. [Upstream sync](SYNC.md)
+opens a reviewable pull request and never installs upstream binaries.
+
+BAT Suite 使用獨立的應用程式識別碼與私人 Linux 安裝包，保留原版程式、個別設定與已選用的
+Dashboard 執行檔。核對自己的建置檔摘要後，解壓縮並執行 `python3 -I suite-install.py`。
+更新後如需回復，執行 `python3 -I suite-install.py --rollback` 並重開程式。私人套件內含
+Connector。原始碼建置仍可自行選擇執行檔。上游新版會建立待審查的 PR，應用程式內簽章更新尚未開放。
 
 The standalone installers in this repository still point to upstream. The running application does not use them.
 

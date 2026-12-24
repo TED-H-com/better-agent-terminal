@@ -223,3 +223,20 @@ The history-page, message-dedupe, resume-recovery and transcript-window producti
 Taking upstream locks initially lost lock-only npm and Rust version raises. Targeted updates restored Hono/adapter, fast-uri, proxy-addr, qs, body-parser, ip-address, quinn-proto, rustls, serde_with and webpki while keeping runtime packages at upstream versions. Three defmt crates disappeared with optional jiff edges; they were documented rather than blindly restored. Root direct Zod was removed after import/peer-resolution checks, while its override retained 4.6.7.
 
 Upstream's unmodified openai-direct-cleanup test had failed on fork main, demonstrating the need to run the upstream script list on every PR. Bounded archive/Codex reads, native-input accounting and transport regressions required explicit retention decisions. These integration lessons explain the audit and validation steps above; they do not authorize unrelated changes during the next merge.
+
+## Periodic release proposals
+
+Run `node bac/tools/sync-release.mjs` to check the latest published stable release.
+The private installation runs a trusted copy once a day with `--publish` using
+the owner's GitHub CLI. It needs Git 2.43 or newer, Node 24 and an authenticated
+GitHub CLI with push and PR access to the fork. It uses a disposable bare
+repository, never executes code from a new release, and creates a draft PR
+against the fork only. Repeating a check for an existing PR is a no-op.
+A new release never replaces an installed binary.
+
+The draft preserves both parents, fork workflows and maintenance tools. If a
+merge conflicts, the draft retains the fork version of those files and the old
+upstream pin. Compare the two parents with `git merge-tree --write-tree`, resolve
+each change explicitly and review the new pin before refreshing the inventory.
+Inspect upstream changes under `.github/` and `bac/` separately. Check CI, including
+the wire comparison, and request review only after reconciliation. Merge manually.

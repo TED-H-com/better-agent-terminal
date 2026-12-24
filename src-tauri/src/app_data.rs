@@ -51,10 +51,9 @@ fn scoped_instance_identifier(identifier: &str, data_dir: &std::path::Path) -> S
     format!("{identifier}.data{}", &digest[..32])
 }
 
-// Keep existing Electron users on the Electron build's userData directory
-// so accounts/snippets/terminal-history migrate cleanly. Fresh Tauri installs
-// use Tauri's default app_data_dir(), which follows the bundle identifier.
-const ELECTRON_PRODUCT_NAME: &str = "BetterAgentTerminal";
+// bac-hook: suite-data
+// Never implicitly migrate the upstream application's accounts or history.
+const ELECTRON_PRODUCT_NAME: &str = "BAT Suite";
 
 // Shared, tauri-free resolution: explicit env override, then the migrated
 // Electron userData dir, then a caller-provided fallback (Tauri's app_data_dir
