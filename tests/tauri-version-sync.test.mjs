@@ -22,14 +22,14 @@ assert.equal(
 
 assert.equal(
   tauriConfig.identifier,
-  'org.tonyq.better-agent-terminal',
-  'Tauri bundle identifier must stay aligned with the original app bundle id',
+  'com.tedh.bat-suite',
+  'Tauri bundle identifier must remain independent of the upstream application',
 )
 
 assert.equal(
   tauriConfig.mainBinaryName,
-  'BetterAgentTerminal',
-  'Tauri packaged GUI binary must overwrite the legacy Electron executable',
+  'bat-suite',
+  'Tauri packaged GUI binary must use the private suite name',
 )
 
 assert.ok(cargoPackageSection, 'Cargo.toml must contain a [package] section')

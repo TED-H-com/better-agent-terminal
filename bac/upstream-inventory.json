@@ -323,6 +323,20 @@
       "digest": "a51f960d0156bcbcf163a03ba36718a9edd7ad0224e2bd0c661ce56d236feb5a"
     },
     {
+      "path": "src-tauri/src/app_data.rs",
+      "kind": "hook",
+      "feature": "BAT Suite identity",
+      "reason": "Do not import the original Electron profile when starting the suite.",
+      "plan": "keep",
+      "planReason": "Coexist with upstream installations as the fork follows new releases.",
+      "hooks": [
+        "suite-data"
+      ],
+      "added": 3,
+      "removed": 4,
+      "digest": "85bf00253c9708491a8946896ea600b398e0856e32659ea796fca4ad0fd397e6"
+    },
+    {
       "path": "src-tauri/src/codex_app_server.rs",
       "kind": "legacy-patch",
       "feature": "PM producer and archive transport",
@@ -411,9 +425,9 @@
       "reason": "Return the existing no-update replies before polling releases or building an updater for local and remote requests.",
       "plan": "keep",
       "planReason": "Keep the decision and replies in src-tauri/src/bac/ and guard all three entry points until this build has its own channel.",
-      "added": 12,
-      "removed": 0,
-      "digest": "f99bef85027681e90cab6cbe6cc3e739f212edee2aeea7a9a7d14975fd15f608",
+      "added": 14,
+      "removed": 2,
+      "digest": "6da631913254a8e8e804a1f86097e5f59cb8699bd78198ed4cb7b193f6ed4766",
       "hooks": [
         "update-check-native",
         "update-install",
@@ -494,6 +508,17 @@
       ]
     },
     {
+      "path": "src-tauri/tauri.conf.json",
+      "kind": "legacy-patch",
+      "feature": "BAT Suite identity",
+      "reason": "Keep the product, executable and application identity separate, without upstream signing keys or update URLs.",
+      "plan": "keep",
+      "planReason": "Coexist with upstream installations as the fork follows new releases.",
+      "added": 6,
+      "removed": 13,
+      "digest": "7cfccd72578a02c6ad28106f226ad7ed0042ffb1adb07e88d480cbf5e2ae0323"
+    },
+    {
       "path": "tests/codex-panel-regression.test.ts",
       "kind": "test",
       "feature": "archive paging and Codex resume transport",
@@ -503,6 +528,17 @@
       "added": 1,
       "removed": 1,
       "digest": "425c040110447dad4dfa6f99d617dab469850f1ddf39b03b74a9f7e127f84104"
+    },
+    {
+      "path": "tests/tauri-version-sync.test.mjs",
+      "kind": "test",
+      "feature": "BAT Suite identity",
+      "reason": "Pin the independent bundle and binary names for coexistence.",
+      "plan": "keep",
+      "planReason": "Coexist with upstream installations as the fork follows new releases.",
+      "added": 4,
+      "removed": 4,
+      "digest": "3eacb4c32d2a6e0f86f4536de35463449e009fbe6d52ee8a726d86e6fe53aed3"
     },
     {
       "path": "tests/transcript-window.test.ts",

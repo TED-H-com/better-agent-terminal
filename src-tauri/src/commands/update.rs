@@ -12,7 +12,7 @@ use tauri::{Emitter, Manager};
 use tauri_plugin_updater::UpdaterExt;
 
 const GITHUB_LATEST_RELEASE: &str =
-    "https://api.github.com/repos/tony1223/better-agent-terminal/releases/latest";
+    "https://api.github.com/repos/TED-H-com/better-agent-terminal/releases/latest";
 
 #[derive(Debug, Deserialize)]
 struct GithubRelease {
@@ -68,7 +68,7 @@ pub fn update_get_bundle_mode(app: tauri::AppHandle) -> &'static str {
 }
 
 const MANIFEST_BASE: &str =
-    "https://github.com/tony1223/better-agent-terminal/releases/download/manifests";
+    "https://github.com/TED-H-com/better-agent-terminal/releases/download/manifests";
 
 /// Resolve the Tauri-updater manifest URL for the requested channel and the
 /// build's own bundle mode (so a lightweight install only ever upgrades to a
