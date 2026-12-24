@@ -509,7 +509,10 @@ function requestPermission(record, params) {
   const answer = mode === 'bypassPermissions' || (mode === 'acceptEdits' && EDIT_KINDS.has(toolName))
     ? pickOption(options, ['allow_once', 'allow_always'])
     : mode === 'dontAsk' ? pickOption(options, ['reject_once', 'reject_always']) : null
-  if (answer) return selected(answer)
+  if (answer) {
+    if (answer.kind.startsWith('reject_')) record.turn.denied = true
+    return selected(answer)
+  }
   let toolUseId = typeof call.toolCallId === 'string' && call.toolCallId ? call.toolCallId : nextId('permission')
   if (record.pendingPermissions.has(toolUseId)) toolUseId = nextId(toolUseId)
   const always = pickOption(options, ['allow_always'])
@@ -1155,6 +1158,7 @@ export async function resolvePermission(params) {
       entry.resolve(selected(null))
       cancelTurn(record, 'interrupted')
     } else {
+      if (option.kind.startsWith('reject_') && record.turn) record.turn.denied = true
       entry.resolve(selected(option))
     }
   }
@@ -1238,6 +1242,11 @@ function endTurn(record, turn, outcome) {
   const gone = records.get(sessionId) !== record
   if (!gone) {
     flushAssistant(record.timeline)
+    // Some ACP agents return end_turn without a reply when permission is denied.
+    // Keep a real explanation, but never report an empty refusal as success.
+    if (outcome.reason === 'completed' && turn.denied && !turn.result.trim()) {
+      outcome = { reason: 'interrupted' }
+    }
     closeOpenTools(record.timeline, outcome.reason === 'completed' ? 'completed' : 'error')
   }
   clearSessionStream(record)

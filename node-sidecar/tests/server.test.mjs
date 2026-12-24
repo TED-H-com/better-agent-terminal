@@ -2101,7 +2101,7 @@ async function inProcess() {
 
   // claude.resumeSession: rehydrates an existing SDK session id so the
   // next sendMessage carries `resume: <id>`. Aborts any in-flight query
-  // first; defaults permissionMode to bypassPermissions; respects
+  // first; defaults permissionMode to default; respects
   // overrides supplied via options.
   const resumeCaptured = []
   const resumeQueryCaptured = []
@@ -2139,9 +2139,9 @@ async function inProcess() {
     const historyEvent = resumeCaptured.find(e => e.name === 'claude:history')
     assert.ok(historyEvent, 'resumeSession must emit claude:history')
     assert.deepEqual(historyEvent.payload.items.map(i => `${i.role}:${i.content}`), ['user:ping', 'assistant:pong'])
-    // Default permissionMode must be bypassPermissions for resumed sessions.
+    // bac-hook: claude-safe-resume-test
     const resumed = mod.sessions.get('resume-1')
-    assert.equal(resumed.permissionMode, 'bypassPermissions')
+    assert.equal(resumed.permissionMode, 'default')
     assert.equal(resumed.sdkSessionId, 'sdk-historic-xyz')
     assert.equal(resumed.model, 'claude-sonnet-4-6')
     // Next sendMessage must include the resumed sdkSessionId on

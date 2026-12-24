@@ -7,6 +7,8 @@
 
 #[path = "codex_pm_runtime.rs"]
 mod pm_runtime;
+// bac-hook: codex-scope-module
+#[path = "bac/codex_scope.rs"] mod codex_scope;
 // bac-hook: codex-rollout-module
 #[path = "bac/codex_rollout_history.rs"] mod rollout_history;
 
@@ -184,6 +186,8 @@ impl PendingTable {
 }
 
 struct CodexConnection {
+    // bac-hook: codex-scope-field
+    scope: Option<codex_scope::Scope>,
     stdin: Mutex<ChildStdin>,
     next_id: AtomicU64,
     pending: Arc<PendingTable>,
@@ -305,6 +309,8 @@ impl Drop for CodexConnection {
 
 impl CodexConnection {
     fn terminate(&self) {
+        // bac-hook: codex-scope-reap
+        if let Some(scope) = &self.scope { let _ = scope.stop(); }
         if let Ok(mut child) = self.child.lock() {
             let _ = child.kill();
             let _ = child.wait();
@@ -5218,7 +5224,9 @@ impl CodexAppServerState {
         );
         ensure_codex_home_writable(app)?;
         let binary_identity = resolve_codex_binary(app).identity();
-        let mut child = build_codex_command(app)
+        // bac-hook: codex-scope-command
+        let (mut command, scope) = self.scoped_command(build_codex_command(app));
+        let mut child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -5239,6 +5247,7 @@ impl CodexAppServerState {
             .ok_or_else(|| "codex app-server stdout unavailable".to_string())?;
         let pending = Arc::new(PendingTable::default());
         let connection = Arc::new(CodexConnection {
+            scope,
             stdin: Mutex::new(stdin),
             next_id: AtomicU64::new(0),
             pending: pending.clone(),
@@ -5319,6 +5328,13 @@ impl CodexAppServerState {
                 format!("initialize failed pid={pid} clearedConnection={cleared} error={err}"),
             );
             return Err(err);
+        }
+        // bac-hook: codex-scope-bind
+        if let Some(scope) = &connection.scope {
+            if let Err(err) = scope.bind(pid) {
+                self.clear_connection_if_pid(pid);
+                return Err(err);
+            }
         }
         log_codex_global(app, format!("initialize ok pid={pid}"));
         if let Err(err) = connection.notify("initialized", json!({})) {
@@ -5425,6 +5441,8 @@ impl CodexAppServerState {
             .expect("codex sessions lock")
             .insert(session_id.clone(), session);
 
+        // bac-hook: codex-scope-start
+        self.isolate_interactive(&session_id);
         let connection = self.ensure_session_connection(app, &session_id).map_err(|err| {
             self.inner
                 .sessions
@@ -5680,6 +5698,8 @@ impl CodexAppServerState {
                 sdk_session_id
             ),
         );
+        // bac-hook: codex-scope-resume
+        self.isolate_interactive(&session_id);
         let connection = self.ensure_session_connection(app, &session_id).map_err(bridge_error)?;
         emit(
             app,
@@ -6472,7 +6492,8 @@ impl CodexAppServerState {
             return Ok(json!({ "ok": true, "alreadyFinished": true }));
         };
         let connection = self.ensure_session_connection(app, &session_id).map_err(bridge_error)?;
-        let resolution = match self.interrupt_turn_for_replacement(
+        // bac-hook: codex-scope-interrupt
+        let resolution = match self.interrupt_owned(
             app,
             &connection,
             &session_id,
@@ -6543,6 +6564,10 @@ impl CodexAppServerState {
         let turn_operation_guard = turn_operation_lock
             .lock()
             .expect("codex turn operation lock");
+        // bac-hook: codex-scope-stop
+        if let Err(error) = self.stop_owned_commands(&session_id) {
+            return json!({"ok": false, "error": error});
+        }
         let removed = self
             .inner
             .sessions
@@ -8505,6 +8530,8 @@ fn handle_turn_completed(
         let Some(session) = sessions.get_mut(session_id) else {
             return;
         };
+        // bac-hook: codex-scope-completion
+        if session.abort_requested { return; }
         // The early notification filter runs before logging and other work.
         // A replacement can install its images in that gap. Recheck under the
         // same lock that protects the state transition and file cleanup.
@@ -10548,7 +10575,8 @@ invalid json
             .spawn().expect("spawn idle test process");
         let stdin = child.stdin.take().unwrap();
         let pid = child.id();
-        Arc::new(CodexConnection { stdin: Mutex::new(stdin), child: Mutex::new(child), pid,
+        // bac-hook: codex-scope-reload-fixture
+        Arc::new(CodexConnection { scope: None, stdin: Mutex::new(stdin), child: Mutex::new(child), pid,
             pending: Arc::new(PendingTable::default()), next_id: AtomicU64::new(0),
             auth_account_id: None, binary_identity: "reload-test".into() })
     }
@@ -10722,7 +10750,9 @@ invalid json
             .expect("spawn test child");
         let stdin = child.stdin.take().expect("test child stdin");
         let pid = child.id();
+        // bac-hook: codex-scope-recycle-fixture
         Arc::new(CodexConnection {
+            scope: None,
             stdin: Mutex::new(stdin),
             next_id: AtomicU64::new(0),
             pending: Arc::new(PendingTable::default()),

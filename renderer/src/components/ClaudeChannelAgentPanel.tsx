@@ -119,7 +119,8 @@ export const ClaudeChannelAgentPanel = memo(function ClaudeChannelAgentPanel({
       const terminal = workspaceStore.getState().terminals.find(item => item.id === sessionId)
       return normalizeClaudeModelSelection(terminal?.model || settingsStore.getSettings().defaultClaudeModel) || ''
     })(),
-    permissionMode: 'bypassPermissions',
+    // bac-hook: channel-initial-permission
+    permissionMode: 'default',
     effort: settingsStore.getSettings().defaultEffort || 'high',
   })
   const listRef = useRef<HTMLDivElement | null>(null)

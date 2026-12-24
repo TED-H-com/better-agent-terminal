@@ -144,9 +144,7 @@ registerHandler('claude.startSession', async (params) => {
 // Mirror of electron/claude-agent-manager.ts:2461. Aborts any in-flight
 // query, swaps the session record, and pre-populates sdkSessionId so
 // the next sendMessage passes `resume: <id>` — the SDK then rehydrates
-// the conversation from its own session store. We default the
-// permissionMode to 'bypassPermissions' to match Electron's resume
-// contract (resumed sessions don't re-prompt for prior approvals).
+// the conversation from its own session store.
 async function resumeClaudeSession(params, opts = {}) {
   const sessionId = params?.sessionId
   const sdkSessionIdToResume = params?.sdkSessionId
@@ -193,10 +191,10 @@ async function resumeClaudeSession(params, opts = {}) {
   // anything actually remembered?" has to be asked of sessionConfigs rather than
   // of the record we just built. Overwriting unconditionally is what made every
   // resume forget the mode the user had chosen — a session parked in `plan` came
-  // back able to write (GH #124). With nothing remembered the historical
-  // bypassPermissions default still applies.
+  // back able to write (GH #124).
+  // bac-hook: claude-safe-resume
   const rememberedMode = sessionConfigs.get(sessionId)?.permissionMode
-  s.permissionMode = (typeof rememberedMode === 'string' && rememberedMode) ? rememberedMode : 'bypassPermissions'
+  s.permissionMode = (typeof rememberedMode === 'string' && rememberedMode) ? rememberedMode : 'default'
   if (s.options && typeof s.options === 'object') {
     if (typeof s.options.cwd === 'string') {
       // Keep cwd in options so sendMessage's queryOptions picks it up.
@@ -378,6 +376,9 @@ registerHandler('claude.abortSession', async (params) => {
   // Esc always cancels whatever is still waiting in the send queue — see
   // claude.interruptTurn (claude-send.mjs) for why.
   if (session?.pendingSendCancel) session.pendingSendCancel.cancelled = true
+  // bac-hook: claude-abort-generation
+  // Invalidate the old send before its catch can emit a second terminal.
+  if (session) session.runtimeGeneration = (session.runtimeGeneration || 0) + 1
   if (session?.abortController) {
     try { session.abortController.abort() } catch { /* already aborted */ }
   }
@@ -390,9 +391,7 @@ registerHandler('claude.abortSession', async (params) => {
     session.active = false
     session.streaming = false
     clearSessionStream(session)
-    // claude:turn-end is also emitted by sendMessage's catch, but we
-    // emit here too in case abort is called after streaming finished
-    // (the renderer expects an explicit signal).
+    // Own the terminal even when the SDK never settles.
     sendEvent('claude:turn-end', { sessionId, payload: { reason: 'aborted' } })
   }
   return { ok: true }

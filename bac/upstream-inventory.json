@@ -62,6 +62,21 @@
       ]
     },
     {
+      "path": "node-sidecar/src/handlers/claude-session.mjs",
+      "kind": "hook",
+      "feature": "Agent permission and stop behavior",
+      "reason": "Invalidate the sending generation before a hard abort and restore normal approval prompts when there is no remembered mode.",
+      "plan": "keep",
+      "planReason": "Retain this small change until upstream supplies equivalent behavior.",
+      "hooks": [
+        "claude-safe-resume",
+        "claude-abort-generation"
+      ],
+      "added": 8,
+      "removed": 9,
+      "digest": "3ea03e590db16c67b4342ba24b7f394647f30794f30f0f710560c40cc750e57d"
+    },
+    {
       "path": "node-sidecar/src/handlers/codex.mjs",
       "kind": "legacy-patch",
       "feature": "archive paging and Codex resume transport",
@@ -123,6 +138,20 @@
       "digest": "612a93aeb5b973c8432fe4226eb3d381370918e3bec6e30b640846fe55a69a3e"
     },
     {
+      "path": "node-sidecar/tests/server.test.mjs",
+      "kind": "test",
+      "feature": "Agent permission and stop behavior",
+      "reason": "Check that a cold Claude resume requires ordinary approvals.",
+      "plan": "keep",
+      "planReason": "Retain this small change until upstream supplies equivalent behavior.",
+      "hooks": [
+        "claude-safe-resume-test"
+      ],
+      "added": 3,
+      "removed": 3,
+      "digest": "53daa937ea1359705ab90e6ed1ac6f8a75e4456d345bcc842af7746519917a15"
+    },
+    {
       "path": "package.json",
       "kind": "dependency",
       "feature": "security patches and archive test entry",
@@ -159,15 +188,32 @@
       ]
     },
     {
+      "path": "renderer/src/components/ClaudeChannelAgentPanel.tsx",
+      "kind": "hook",
+      "feature": "Agent permission and stop behavior",
+      "reason": "Start channels with ordinary tool approvals.",
+      "plan": "keep",
+      "planReason": "Retain this small change until upstream supplies equivalent behavior.",
+      "hooks": [
+        "channel-initial-permission"
+      ],
+      "added": 2,
+      "removed": 1,
+      "digest": "74d60aa68a85da63249bb39e85a126aa31eb0bae5f232884e2b93a0776fc72c6"
+    },
+    {
       "path": "renderer/src/components/CodexAgentPanel.tsx",
       "kind": "legacy-patch",
       "feature": "archive paging and Codex resume transport",
-      "reason": "Panel owns the rollout before cursor, older-history loading and resume return handling for hosts that do not advertise their own scrollback; the button is hidden once a host supplies its history key.",
+      "reason": "Panel owns the rollout before cursor, older-history loading and resume return handling for hosts that do not advertise their own scrollback; the button is hidden once a host supplies its history key. Initialize the agent panel without a bypass.",
       "plan": "drop-when-upstream-has-it",
       "planReason": "Upstream v3.2.22 pages earlier rows from the host-owned index only for remote and headless clients; a desktop window on this computer receives the original claude:history payload, which here carries only the newest bounded page, so this cursor is its only way to older rows. The host now feeds the whole rollout into that index; remove this delta once upstream offers the index's history key to desktop windows too.",
-      "added": 29,
-      "removed": 2,
-      "digest": "33d1564e967a5aeeee75992d92974a2b35ac70c085cbeede12031d5f3afc6da0"
+      "added": 31,
+      "removed": 3,
+      "digest": "fb6e3ac835175be81580fab495b2e4e7a431455c6ceb03025443ca6d86c867be",
+      "hooks": [
+        "codex-initial-permission"
+      ]
     },
     {
       "path": "renderer/src/components/MainPanel.tsx",
@@ -233,6 +279,20 @@
       ]
     },
     {
+      "path": "renderer/src/stores/settings-store.ts",
+      "kind": "hook",
+      "feature": "Agent permission and stop behavior",
+      "reason": "Do not enable bypass controls on first launch.",
+      "plan": "keep",
+      "planReason": "Retain this small change until upstream supplies equivalent behavior.",
+      "hooks": [
+        "explicit-bypass-only"
+      ],
+      "added": 2,
+      "removed": 1,
+      "digest": "0c9af3e758a80a090ae98a8d5e88d042311c142fb2aa6d403a27c40eb4e1298c"
+    },
+    {
       "path": "renderer/src/types/agent-presets.ts",
       "kind": "hook",
       "feature": "Antigravity and Grok agents",
@@ -245,6 +305,34 @@
       "hooks": [
         "agent-presets"
       ]
+    },
+    {
+      "path": "renderer/src/types/agent-profiles.ts",
+      "kind": "hook",
+      "feature": "Agent permission and stop behavior",
+      "reason": "Separate availability of bypass controls from sandbox and approval defaults on new profiles.",
+      "plan": "keep",
+      "planReason": "Retain this small change until upstream supplies equivalent behavior.",
+      "hooks": [
+        "codex-new-profile"
+      ],
+      "added": 4,
+      "removed": 3,
+      "digest": "0adc558f8b29e2d3568ac7e0ec84e5cd480d864ac664296b7e881066593ef7a2"
+    },
+    {
+      "path": "renderer/src/utils/permission-modes.ts",
+      "kind": "hook",
+      "feature": "Agent permission and stop behavior",
+      "reason": "Use normal approvals for missing or invalid stored modes.",
+      "plan": "keep",
+      "planReason": "Retain this small change until upstream supplies equivalent behavior.",
+      "hooks": [
+        "default-permission"
+      ],
+      "added": 3,
+      "removed": 4,
+      "digest": "f9ccdc1d6f5c8a8a3b30b7301e62fac0c7c8fd0edf0d3fd5e56b454831b63a84"
     },
     {
       "path": "src-tauri/Cargo.lock",
@@ -340,17 +428,29 @@
       "path": "src-tauri/src/codex_app_server.rs",
       "kind": "legacy-patch",
       "feature": "PM producer and archive transport",
-      "reason": "Inline identity/epoch guards and Codex paging remain alongside registration of own PM runtime module. Four marked hooks feed a resumed thread's whole rollout into the history index: the module line, the converter's continuing form (the one-shot conversion calls it with fresh state), the resume call that replaces the one-page history build, and the test include.",
+      "reason": "Inline identity/epoch guards and Codex paging remain alongside registration of own PM runtime module. Four marked hooks feed a resumed thread's whole rollout into the history index: the module line, the converter's continuing form (the one-shot conversion calls it with fresh state), the resume call that replaces the one-page history build, and the test include. Bind new interactive Codex runtimes to verified Linux scopes. Defer interruption events until the owned process tree is gone.",
       "plan": "move-to-extension",
       "planReason": "Extract input identity, history conversion and their tests to own modules, leaving small runtime lifecycle hooks; preserve upstream Fast and stale-turn behavior. Rollout ingestion and its tests stay in src-tauri/src/bac/codex_rollout_history.rs.",
-      "added": 409,
-      "removed": 34,
-      "digest": "d1f788cd32d2a468e514ffd5b0dc0044185073618f9c8ceac37c279d517bda31",
+      "added": 442,
+      "removed": 37,
+      "digest": "278bb31ae2c2c40222e31ba80c84bd0ad8d92d8e196eae32fe9935d2578d3800",
       "hooks": [
+        "codex-scope-module",
         "codex-rollout-module",
+        "codex-scope-field",
+        "codex-scope-reap",
         "codex-history-continue",
+        "codex-scope-command",
+        "codex-scope-bind",
+        "codex-scope-start",
+        "codex-scope-resume",
         "codex-resume-history",
-        "codex-rollout-tests"
+        "codex-scope-interrupt",
+        "codex-scope-stop",
+        "codex-scope-completion",
+        "codex-rollout-tests",
+        "codex-scope-reload-fixture",
+        "codex-scope-recycle-fixture"
       ]
     },
     {
@@ -550,6 +650,20 @@
       "added": 11,
       "removed": 0,
       "digest": "6a32c16ecd66ed06c333abfbbaa679825983ec45443a007807168b642262a25e"
+    },
+    {
+      "path": "tests/workspace-permission-mode.test.ts",
+      "kind": "test",
+      "feature": "Agent permission and stop behavior",
+      "reason": "Exercise restoration with both missing and explicitly saved modes.",
+      "plan": "keep",
+      "planReason": "Retain this small change until upstream supplies equivalent behavior.",
+      "hooks": [
+        "default-permission-test"
+      ],
+      "added": 2,
+      "removed": 3,
+      "digest": "808c24861587bd202b212a58599881dbb9e0c3709100576d8badf0f953c3d74e"
     }
   ],
   "own": [
@@ -648,6 +762,10 @@
     {
       "path": "src-tauri/src/bac/codex_rollout_history_tests.rs",
       "feature": "Codex rollout history index"
+    },
+    {
+      "path": "src-tauri/src/bac/codex_scope.rs",
+      "feature": "Linux Codex session process ownership"
     },
     {
       "path": "src-tauri/src/bac/commands_agents.rs",

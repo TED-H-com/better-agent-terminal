@@ -85,6 +85,20 @@ The inventory rejects unlisted differences, stale entries, changed diff digests,
 
 The tests in `bac/tests/sidecar/` run the sidecar's runtime for the agents that work through their own programs against a scripted agent, and Claude's sending against a stand-in for Claude's SDK. They start no installed agent and need no account.
 
+### Interactive agent safety
+
+New profiles use ordinary permission prompts. Codex starts in `workspace-write` with `on-request`. A remembered mode still applies, including an explicit bypass. Check existing profiles before handing over work.
+
+On Linux with a systemd user manager, its D-Bus socket, cgroup v2 and the systemd command-line tools, each interactive Codex session uses its own transient scope. Abort and close wait for that scope to empty. Aborting a turn keeps its conversation available to resume. This guarantee covers processes in that scope. It cannot undo writes made before cancellation or stop work delegated outside the scope. Other environments retain the host's normal interrupt behavior. Check the target files before retrying. These controls do not change PM ownership or recovery.
+
+A hard Claude abort emits one terminal for the running send. A denied ACP tool request followed by an empty end of turn is reported as `interrupted`. When the agent replies, check individual tool outcomes before treating the requested changes as complete.
+
+新設定預設要求正常授權。Codex 預設使用 `workspace-write` 與 `on-request`，既有設定仍會保留。使用舊設定前，請檢查是否曾選擇略過授權。
+
+Linux 若具備 systemd 使用者服務、D-Bus、cgroup v2 與 systemd 指令，每個互動式 Codex 工作會使用獨立的程序群組。中止或關閉時會等待群組清空。中止後仍能續接對話。中止前的寫入及群組外的工作無法撤銷。其他環境沿用主機的中止行為，重試前請確認檔案。PM 的所有權與復原規則維持原樣。
+
+Claude 強制中止執行中的請求時只送出一次結束事件。ACP 工具請求遭拒且沒有文字回覆時，狀態為 `interrupted`。若模型仍有回覆，請檢查各項工具的結果。
+
 For Antigravity and Grok, `features.agentTurnIds` in `bac:hello` tells clients that each prompt handed to the program has a unique `payload.turnId` (`batp-` followed by 32 lowercase hexadecimal characters) only in its `claude:turn-end` event. This includes interruptions, aborts and errors after handoff. A terminal without a sent prompt has no identifier. Reading the retained event again returns the same identifier.
 
 For Claude sessions, `features.claudeTurnIds` in `bac:hello` tells clients that `bac:claude-turn` with `{sessionId, clientMessageId}` names the turn a prompt became once the sidecar handed it to Claude's SDK: `unknown`, `open` with its `turnId` (the same shape), or `ended` with the `reason` and `sdkSessionId` of that turn's first `claude:turn-end`. Claude's own events, replies, metadata and history stay as upstream sends them. The answers come from the sidecar's memory: a record stays 15 minutes after its turn ended (the host's replay keeps the terminal for 10), 24 hours while open, at most 256 per session and 8,192 in all. The contract describes the rules.

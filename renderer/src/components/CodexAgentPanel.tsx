@@ -374,7 +374,8 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
     const t = workspaceStore.getState().terminals.find(t => t.id === sessionId)
     return !!t?.sdkSessionId
   })
-  const [permissionMode, setPermissionMode] = useState<string>('bypassPermissions')
+  // bac-hook: codex-initial-permission
+  const [permissionMode, setPermissionMode] = useState<string>('default')
   const [currentModel, setCurrentModel] = useState<string>(() => {
     const t = workspaceStore.getState().terminals.find(t => t.id === sessionId)
     if (isCodexSession) {
