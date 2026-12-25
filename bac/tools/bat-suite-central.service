@@ -1,0 +1,19 @@
+[Unit]
+Description=BAT Suite managed Central
+ConditionFileIsExecutable=%h/.local/opt/bat-suite/current/lib/BAT Suite/batc-managed-runtime
+ConditionPathExists=%h/.local/share/io.betteragent.dashboard/managed-central/installation.json
+
+[Service]
+Type=exec
+ExitType=cgroup
+UMask=0077
+# A deliberate stop in Dashboard must survive a login or reboot.
+ExecCondition=/usr/bin/python3 -I -c "import json,subprocess,sys; sys.exit(int(json.loads(subprocess.check_output(sys.argv[1:]))['lifecycle']['state'] != 'running'))" "%h/.local/opt/bat-suite/current/lib/BAT Suite/batc-managed-runtime" status --data-dir "%h/.local/share/io.betteragent.dashboard/managed-central"
+ExecStart="%h/.local/opt/bat-suite/current/lib/BAT Suite/batc-managed-runtime" ensure --data-dir "%h/.local/share/io.betteragent.dashboard/managed-central"
+# The native launch response contains a credential. Keep it out of the journal.
+StandardOutput=null
+StandardError=journal
+TimeoutStopSec=45
+
+[Install]
+WantedBy=default.target

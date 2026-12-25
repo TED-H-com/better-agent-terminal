@@ -152,3 +152,37 @@ Every marker must be declared, every declared ID must appear once, and IDs canno
 Add a file path and feature to the inventory's `own` list, or use an existing directory entry that covers it. Directory entries end in `/`, cover all files below them and collide if upstream adds any path beneath them. `bac/` is explicitly owned this way.
 
 Use a directory entry only when the whole directory is ours. Do not nest ownership entries or list a file beneath an owned directory: each path has one owner. Empty directory entries are invalid. If upstream adopts an owned path, reconcile the implementations and ownership before accepting the new base.
+
+## Private desktop migration
+
+An all-in-one build can pin the packaged managed Central by setting
+`BAT_SUITE_RUNTIME_SHA256` at build time. If no program is selected, the app checks
+the file named `batc-managed-runtime` (`.exe` on Windows) under its native resource
+directory. A saved program takes priority. Invalid saved state or an unexpected
+packaged file stops the launch. Builds without a pin retain the program picker.
+
+Before moving from standalone Dashboard, finish active jobs, back up its managed
+data directory with the service stopped and keep the previous app available.
+Launch Suite alongside the original terminal. Open Dashboard and confirm the
+server identity, projects, history and one read-only session before closing the
+old client. Do not re-enroll a second Central against the same database or copy
+tokens between profiles. Reopening the standalone app is supported only when its
+runtime can read the same journal. Never downgrade a newer managed installation.
+
+On Linux, after the first successful start, the optional
+[`bat-suite-central.service`](tools/bat-suite-central.service) is a systemd user unit.
+It expects the per-user Suite install path and default managed data location.
+Install it in `~/.config/systemd/user/` and run
+`systemctl --user daemon-reload && systemctl --user enable --now bat-suite-central.service`
+when no competing unit owns that name. An enabled user manager starts at login
+unless lingering is enabled. An explicit Stop in Dashboard is honored across
+restarts. To remove autostart, disable the unit without stopping active work.
+
+## 私用版遷移
+
+先結束作業、停止舊中央並備份資料，再並排開啟 Suite。內嵌 Dashboard
+會優先沿用已選程式，首次啟動可使用通過套件摘要檢查的內嵌中央。
+確認伺服器身分、專案、歷史與唯讀工作階段後才關閉舊介面。請保留原版
+BAT，避免重新註冊中央或複製權杖。舊桌面版必須能讀取同一版日誌才能切回。
+Linux 使用者服務會保留 Dashboard 手動停止的狀態。開機自動啟動需要
+使用者管理程式啟用 linger。上方命令適用於預設安裝路徑。

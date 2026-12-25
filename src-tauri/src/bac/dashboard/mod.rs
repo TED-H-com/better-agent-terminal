@@ -1,4 +1,6 @@
 //! Local controls. Neither the Dashboard nor a remote host chooses a program or directory.
+#[cfg(any(feature = "desktop", test))]
+mod bundled;
 mod choice;
 #[cfg(feature = "desktop")]
 pub(crate) mod desktop;
@@ -97,6 +99,9 @@ pub(crate) struct Reply {
 }
 
 trait Windows {
+    fn packaged_program(&self) -> Result<Option<PathBuf>, ()> {
+        Ok(None)
+    }
     /// The running server's connection, read the way every caller reads it.
     fn connection(&self) -> Option<RemoteConnectionInfo>;
     fn choose(&self) -> Result<Option<PathBuf>, ()>;
@@ -214,7 +219,10 @@ impl Controller {
         reply.runtime = Runtime::Invalid;
         reply.version = None;
         let previous = reply.program.take();
-        reply.program = choice::load(data).map_err(|_| ())?;
+        reply.program = match choice::load(data).map_err(|_| ())? {
+            Some(selected) => Some(selected),
+            None => windows.packaged_program()?,
+        };
         let Some(program) = reply.program.as_deref() else {
             reply.runtime = Runtime::Unset;
             reply.central = Central::Unknown;
