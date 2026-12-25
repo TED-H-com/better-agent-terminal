@@ -83,6 +83,13 @@ fn dashboards(app: &AppHandle) -> impl Iterator<Item = WebviewWindow> {
 }
 
 impl Windows for AppHandle {
+    fn packaged_program(&self) -> Result<Option<PathBuf>, ()> {
+        let Some(expected) = option_env!("BAT_SUITE_RUNTIME_SHA256") else {
+            return Ok(None);
+        };
+        super::bundled::resolve(self.path().resource_dir().map_err(|_| ())?, expected).map(Some)
+    }
+
     fn connection(&self) -> Option<crate::remote_server::RemoteConnectionInfo> {
         self.try_state::<crate::remote_server::RustRemoteServerState>()?
             .connection_info()
