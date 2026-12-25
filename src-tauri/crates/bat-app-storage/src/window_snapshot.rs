@@ -314,13 +314,20 @@ pub fn infer_profile_id_from_window_id(
         .map(|(_, profile_id)| profile_id)
 }
 
+// A desktop host can allocate a window named "profile-default-..." for
+// a client connected through a different local profile. Its label describes
+// the host's namespace. Only legacy unbound/default entries need inference.
+fn needs_profile_inference(entry: &WindowEntry) -> bool {
+    entry.profile_id.is_empty() || entry.profile_id == DEFAULT_PROFILE_ID
+}
+
 pub fn normalize_window_entry_profile_ids(
     entries: &mut [WindowEntry],
     profile_safe_ids: &HashMap<String, Option<String>>,
 ) -> HashSet<String> {
     let mut affected_profile_ids = HashSet::new();
     for entry in entries {
-        if entry.detached_workspace_id.is_some() {
+        if entry.detached_workspace_id.is_some() || !needs_profile_inference(entry) {
             continue;
         }
         let Some(profile_id) = infer_profile_id_from_window_id(&entry.id, profile_safe_ids) else {
@@ -469,7 +476,8 @@ pub fn remove_profile_window_entries(entries: &mut Vec<WindowEntry>, profile_id:
         if entry.profile_id == profile_id {
             return false;
         }
-        infer_profile_id_from_window_id(&entry.id, &safe_ids).as_deref() != Some(profile_id)
+        !needs_profile_inference(entry)
+            || infer_profile_id_from_window_id(&entry.id, &safe_ids).as_deref() != Some(profile_id)
     });
 }
 
@@ -892,6 +900,27 @@ mod tests {
             infer_profile_id_from_window_id("profile-a-b-1779344644785-1", &safe_ids).as_deref(),
             None
         );
+    }
+
+    #[test]
+    fn host_window_label_cannot_rebind_or_remove_a_client_profile() {
+        let ids = profile_safe_id_map(["default".into(), "work".into(), "fleet".into()]);
+        for host in ["default", "work"] {
+            let mut entries = vec![WindowEntry {
+                id: format!("profile-{host}-1779344644785-23"),
+                profile_id: "fleet".into(),
+                snapshot: empty_snapshot(),
+                detached_workspace_id: None,
+                detached_parent_window_id: None,
+                last_active_at: 0,
+            }];
+            assert!(normalize_window_entry_profile_ids(&mut entries, &ids).is_empty());
+            assert_eq!(entries[0].profile_id, "fleet");
+            remove_profile_window_entries(&mut entries, host);
+            assert_eq!(entries.len(), 1);
+            remove_profile_window_entries(&mut entries, "fleet");
+            assert!(entries.is_empty());
+        }
     }
 
     #[test]

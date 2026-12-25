@@ -389,6 +389,17 @@
       ]
     },
     {
+      "path": "src-tauri/crates/bat-app-storage/src/window_snapshot.rs",
+      "kind": "legacy-patch",
+      "feature": "Remote window profile binding",
+      "reason": "A server window label refers to the host profile, not the explicit client alias. Preserve that alias on restore and removal.",
+      "plan": "drop-when-upstream-has-it",
+      "planReason": "Remove when upstream preserves explicit client profiles for host-assigned window IDs.",
+      "added": 31,
+      "removed": 2,
+      "digest": "fd92547c4a4535f07ca6869a63758254ceacf3614de21bf9c67331db41a7004a"
+    },
+    {
       "path": "src-tauri/crates/bat-pty/src/pty.rs",
       "kind": "test",
       "feature": "session cleanup tests",
