@@ -15,6 +15,10 @@ use tauri::{AppHandle, WebviewWindow};
 // bac-hook: profile-adapter
 #[path = "../bac/commands_profile.rs"]
 pub(crate) mod bac_workspace;
+// bac-hook: fleet-catalog
+#[cfg(any(feature = "desktop", test))]
+#[path = "../bac/fleet_profiles.rs"]
+mod fleet_profiles;
 fn profiles_dir(app: &HostContext) -> Option<PathBuf> {
     app.data_dir_opt().map(|dir| dir.join("profiles"))
 }
@@ -107,7 +111,12 @@ pub fn profile_list_core(app: &HostContext) -> ProfileListResponse {
 #[cfg(feature = "desktop")]
 #[tauri::command]
 pub fn profile_list(app: AppHandle) -> ProfileListResponse {
-    profile_list_core(&HostContext::from_app(app))
+    let context = HostContext::from_app(app);
+    // bac-hook: fleet-list
+    if context.data_dir_opt().is_some_and(|dir| fleet_profiles::sync(&dir).is_err()) {
+        log_tauri(&context, "[fleet] Catalog rejected. Check profile IDs, routes and pins.");
+    }
+    profile_list_core(&context)
 }
 
 #[cfg(feature = "desktop")]

@@ -497,14 +497,16 @@
       "path": "src-tauri/src/commands/profile.rs",
       "kind": "hook",
       "feature": "workspace terminal append",
-      "reason": "A marked module hook lets the BAC profile adapter access the persistent profile store and helpers.",
+      "reason": "The profile adapter shares the native store. An optional desktop-only Fleet catalog feeds the same profile list and tunnel pool.",
       "plan": "keep",
       "planReason": "Retain minimal profile module registration while the implementation remains in the BAC adapter.",
-      "added": 3,
-      "removed": 0,
-      "digest": "a7d54e376344e5941242e37dc1a78b63b777646db4223f3d5b8afbeebe4bfe59",
+      "added": 13,
+      "removed": 1,
+      "digest": "36d545449c048192ec5fa4a005c007dc48464311316169d68fa72db8aa5842ef",
       "hooks": [
-        "profile-adapter"
+        "profile-adapter",
+        "fleet-catalog",
+        "fleet-list"
       ]
     },
     {
@@ -770,6 +772,10 @@
     {
       "path": "src-tauri/src/bac/commands_agents.rs",
       "feature": "desktop update policy, Antigravity and Grok agents"
+    },
+    {
+      "path": "src-tauri/src/bac/fleet_profiles.rs",
+      "feature": "desktop fleet"
     },
     {
       "path": "src-tauri/src/bac/commands_profile.rs",

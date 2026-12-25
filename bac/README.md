@@ -186,3 +186,31 @@ restarts. To remove autostart, disable the unit without stopping active work.
 BAT，避免重新註冊中央或複製權杖。舊桌面版必須能讀取同一版日誌才能切回。
 Linux 使用者服務會保留 Dashboard 手動停止的狀態。開機自動啟動需要
 使用者管理程式啟用 linger。上方命令適用於預設安裝路徑。
+
+### Use Fleet profiles in Suite
+
+Opt in by placing a trusted, token-free `fleet-profiles.json` in the Suite
+data directory, next to `profiles/`. When the desktop lists profiles, it adds
+missing entries without selecting them. Each entry is an ordinary BAT remote
+profile. For an SSH route, set `sshTarget` to an existing OpenSSH alias and use
+the server's own loopback endpoint. Suite opens its tunnel on demand and reuses
+the native connection across windows. Direct profiles omit `sshTarget`.
+Credentials stay in BAT's local credential store. On a fresh installation,
+authenticate once per profile using the normal BAT interface. The headless
+server and Connector's separate authenticated API have independent lifecycles.
+
+Use a version 1 object with a `profiles` array. Each entry requires `id`, `name`,
+`remoteHost`, `remotePort`, `remoteProfileId` and the full colon-separated
+SHA-256 `remoteFingerprint`. Suite rejects unknown fields, duplicate identities,
+different pins and route conflicts as a group. Review the local profile before
+changing a pin. Remove the file to stop importing. Removing entries never
+deletes an existing profile or session.
+
+### 在 Suite 共用 Fleet 主機設定
+
+將確認過且不含權杖的 `fleet-profiles.json` 放在 Suite 的資料目錄，與
+`profiles/` 同層。桌面版列出主機時只會加入缺少的項目，不會自動切換。
+SSH 主機使用既有別名與伺服器的本機位址，開啟視窗時才建立通道。同一
+profile 的多個視窗共用連線。首次使用請透過 BAT 登入。中央服務仍會獨立
+驗證自己的 API 連線。指紋或路由衝突時不匯入整批清單。移除清單後停止
+匯入，保留現有 profile 和工作階段。
