@@ -214,3 +214,18 @@ SSH 主機使用既有別名與伺服器的本機位址，開啟視窗時才建�
 profile 的多個視窗共用連線。首次使用請透過 BAT 登入。中央服務仍會獨立
 驗證自己的 API 連線。指紋或路由衝突時不匯入整批清單。移除清單後停止
 匯入，保留現有 profile 和工作階段。
+
+### Preserve a headless identity during a version change
+
+For an existing headless service only, set `BAT_EXPECT_EXISTING_TLS` to the
+previously verified uppercase colon-separated SHA-256 certificate fingerprint.
+Keep the service account, data directory and token source unchanged. Before
+binding, the server requires its stored certificate and nonempty persisted
+token. The fingerprint and any supplied token must match. A missing, unreadable
+or mismatched identity stops startup without generating replacements. Leave
+the variable unset for new installations. Desktop startup is unaffected.
+
+既有無介面服務升級時可設定 `BAT_EXPECT_EXISTING_TLS`，填入已核對的大寫、
+以冒號分隔的 SHA-256 憑證指紋。維持原服務帳號、資料目錄和權杖來源。
+無法讀取或比對失敗時，服務會停止啟動，不會重建憑證或權杖。
+全新安裝不要設定此值。桌面端的啟動方式維持不變。
