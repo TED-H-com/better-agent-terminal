@@ -338,16 +338,26 @@ impl RustRemoteServerState {
         fs::create_dir_all(&data_dir)
             .map_err(|err| format!("remote data dir creation failed: {err}"))?;
 
-        let token = opts
+        // bac-hook: preserve-headless-identity
+        #[cfg(not(feature = "desktop"))]
+        let expected = std::env::var_os("BAT_EXPECT_EXISTING_TLS");
+        #[cfg(feature = "desktop")]
+        let expected: Option<std::ffi::OsString> = None;
+        let requested = opts
             .get("token")
-            .and_then(|value| value.as_str())
-            .filter(|value| !value.is_empty())
-            .map(str::to_string)
-            .or_else(|| load_persisted_token(&data_dir))
-            .unwrap_or_else(generate_token);
-        persist_token(&data_dir, &token);
-
-        let cert = ensure_remote_certificate(&data_dir)?;
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty());
+        let (token, cert) = match expected {
+            Some(pin) => bac::existing_identity(&data_dir, requested, &pin)?,
+            None => {
+                let token = requested
+                    .map(str::to_owned)
+                    .or_else(|| load_persisted_token(&data_dir))
+                    .unwrap_or_else(generate_token);
+                persist_token(&data_dir, &token);
+                (token, ensure_remote_certificate(&data_dir)?)
+            }
+        };
         let fingerprint = fingerprint_sha256(&cert.cert_der);
         let config = Arc::new(build_tls_config(&cert)?);
         let listener = TcpListener::bind((bound_host.as_str(), requested_port))
@@ -4639,6 +4649,34 @@ mod tests {
         fs::write(dir.join(LEGACY_TOKEN_FILE), r#"{"token":"legacy-token"}"#).unwrap();
         assert_eq!(load_persisted_token(&dir).as_deref(), Some("legacy-token"));
         let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn pinned_start_does_not_mint_repair_or_override_an_identity() {
+        let dir = temp_remote_dir("pinned");
+        let token = dir.join(TOKEN_FILE);
+        let cert = dir.join(CERT_FILE);
+        assert!(bac::existing_identity(&dir, None, "missing".as_ref()).is_err());
+        assert!(!token.exists() && !cert.exists());
+        let stored = generate_stored_certificate().unwrap();
+        let saved = json!({"enc":false, "data":serde_json::to_string(&stored).unwrap()}).to_string();
+        fs::write(&cert, &saved).unwrap();
+        let pin = fingerprint_sha256(&stored_certificate_to_remote(&stored).unwrap().cert_der);
+        let read = |input| bac::existing_identity(&dir, input, pin.as_ref());
+        fs::write(dir.join(LEGACY_TOKEN_FILE), r#"{"token":"old"}"#).unwrap();
+        assert!(read(None).is_err());
+        let original = r#"{"enc":false,"data":"{\"value\":\"test-only\"}"}"#;
+        fs::write(&token, original).unwrap();
+        assert_eq!(read(None).unwrap().0, "test-only");
+        assert!(read(Some("test-only")).is_ok());
+        assert!(read(Some("other")).is_err());
+        assert!(bac::existing_identity(&dir, None, "wrong".as_ref()).is_err());
+        assert_eq!(fs::read_to_string(&token).unwrap(), original);
+        assert_eq!(fs::read_to_string(&cert).unwrap(), saved);
+        fs::write(&cert, "bad").unwrap();
+        assert!(read(None).is_err());
+        assert_eq!(fs::read_to_string(&cert).unwrap(), "bad");
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

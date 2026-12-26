@@ -1694,3 +1694,31 @@ mod bac_tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
+
+/// During a headless upgrade, read only the deployed identity. Never fall back
+/// to a legacy token, token generation or certificate creation on a read error.
+pub(super) fn existing_identity(
+    dir: &Path,
+    requested: Option<&str>,
+    expected: &std::ffi::OsStr,
+) -> Result<(String, super::RemoteCertificate), String> {
+    use super::{read_secret_json, read_secret_string, SecretJsonRead};
+    let fail = || "cannot verify the existing server identity".to_string();
+    let token = match read_secret_string(dir, &dir.join(super::TOKEN_FILE)) {
+        SecretJsonRead::Read(value) if !value.is_empty() => value,
+        _ => return Err(fail()),
+    };
+    if requested.is_some_and(|input| input != token) {
+        return Err(fail());
+    }
+    let SecretJsonRead::Read(stored) =
+        read_secret_json::<super::StoredCertificate>(dir, &dir.join(super::CERT_FILE))
+    else {
+        return Err(fail());
+    };
+    let cert = super::stored_certificate_to_remote(&stored).map_err(|_| fail())?;
+    if expected.to_str() != Some(super::fingerprint_sha256(&cert.cert_der).as_str()) {
+        return Err(fail());
+    }
+    Ok((token, cert))
+}
