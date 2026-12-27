@@ -402,6 +402,9 @@ fn app_builder(headless: bool) -> tauri::Builder<tauri::Wry> {
             snippet_cmd::snippet_toggle_favorite,
             profile_cmd::profile_list,
             profile_cmd::profile_list_local,
+            // bac-hook: register-pairing
+            profile_cmd::bac_import_pairings,
+            profile_cmd::bac_pair_profile,
             profile_cmd::profile_get,
             profile_cmd::profile_get_active_ids,
             profile_cmd::profile_create,

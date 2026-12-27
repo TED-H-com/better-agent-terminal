@@ -4,6 +4,7 @@
 
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
+import { AgentPermissionDefault } from './AgentPermissions'
 import { messageOf } from './agent-session'
 import { formOf, joinArgs, launchSettings, type AgentForm } from './agent-settings'
 import {
@@ -56,6 +57,7 @@ function AgentLaunchForm({ agent }: { agent: OfferedAgent }) {
       <p className="settings-hint">
         {agent.path ? t('settings.found', { path: agent.path }) : t('settings.missing', { command: agent.command })}
       </p>
+      <AgentPermissionDefault agent={agent.id} name={agent.name} />
       <div className="settings-group">
         <label>{t('settings.command')}</label>
         <input type="text" spellCheck={false} value={form.command} onChange={event => edit('command', event.target.value)} />
@@ -71,7 +73,7 @@ function AgentLaunchForm({ agent }: { agent: OfferedAgent }) {
         <textarea rows={3} spellCheck={false} value={form.env} onChange={event => edit('env', event.target.value)} />
         <p className="settings-hint">{t('settings.envHint')}</p>
       </div>
-      {agent.signIn && <p className="settings-hint">{t('settings.signIn', { command: agent.signIn })}</p>}
+      {agent.signIn && <p className="settings-hint">{t('settings.signIn')}</p>}
       <div className="bac-agent-settings-actions">
         <button className="settings-btn" onClick={save} disabled={saving}>{t('settings.save')}</button>
         <button className="settings-btn" onClick={() => store({})} disabled={saving || !agent.custom}>{t('settings.useDefaults')}</button>
@@ -87,9 +89,10 @@ function RemoteAgent({ agent }: { agent: OfferedAgent }) {
   return (
     <div className="bac-agent-settings">
       <div className="bac-agent-settings-name">{agent.name}</div>
+      <AgentPermissionDefault agent={agent.id} name={agent.name} />
       <p className="settings-hint">{agent.available ? t('settings.remoteInstalled') : t('settings.remoteMissing')}</p>
       <p className="settings-hint">{t('settings.remoteSetup', { name: agent.name })}</p>
-      {agent.signIn && <p className="settings-hint">{t('settings.remoteSignIn', { command: agent.signIn })}</p>}
+      {agent.signIn && <p className="settings-hint">{t('settings.remoteSignIn')}</p>}
     </div>
   )
 }

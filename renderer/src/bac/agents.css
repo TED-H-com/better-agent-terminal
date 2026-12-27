@@ -120,3 +120,81 @@
 .bac-agent-settings-actions .bac-agent-notice {
   padding: 0;
 }
+
+/* Leave room for the permission selector and the agent's own controls on
+   narrow panels, including translated labels and the confirmation buttons. */
+.bac-agent-panel .claude-input-controls {
+  flex-wrap: wrap;
+}
+
+.bac-agent-panel .claude-input-controls > select {
+  max-width: 100%;
+}
+
+.bac-agent-mode,
+.bac-agent-mode label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.bac-agent-mode select {
+  max-width: 100%;
+  min-width: 0;
+  font-size: inherit;
+}
+
+.bac-agent-mode button {
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm, 4px);
+  padding: 3px 8px;
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.bac-agent-mode button:hover,
+.bac-agent-mode button:focus-visible,
+.bac-agent-mode select:focus-visible {
+  outline: 1px solid var(--accent-color, #58a6ff);
+  outline-offset: -1px;
+}
+
+.bac-agent-mode button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.bac-agent-mode-hint,
+.bac-agent-waiting-mode {
+  color: var(--text-secondary);
+  line-height: 1.45;
+  font-size: calc(var(--claude-font-size, 13px) - 1px);
+}
+
+.bac-agent-mode-hint {
+  flex-basis: 100%;
+  white-space: normal;
+}
+
+.bac-agent-waiting-mode {
+  padding: 6px 12px;
+}
+
+.bac-agent-settings .bac-agent-mode label {
+  display: flex;
+  margin-bottom: 0;
+}
+
+.bac-agent-settings .bac-agent-mode select {
+  height: auto;
+  min-height: 34px;
+}
+
+.bac-agent-settings .bac-agent-mode button {
+  font-size: 13px;
+}

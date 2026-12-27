@@ -67,3 +67,8 @@
 .bac-dashboard-share .dialog-actions {
   justify-content: flex-start;
 }
+
+.sidebar-footer-buttons:has(.bac-dashboard-button) .bac-dashboard-settings {
+  flex: 0 0 26px;
+  font-size: 15px;
+}

@@ -219,3 +219,57 @@ test('the mode set for a stopped session holds when a message starts it again', 
   assert.deepEqual(outcomes(events), ['allowed by yes-once'])
   assert.equal(await call('claude.setPermissionMode', { sessionId, mode: 7 }), false)
 })
+
+for (const id of ['agy', 'grok']) {
+  test(id + ': switching while waiting resolves only eligible prompts and never repeats an answer', async () => {
+    const agent = fake({}, id)
+    const sessionId = await started(agent)
+    const { from } = await asked(sessionId, 'askpair')
+    await eventually(async () => (await state(sessionId)).pendingPermissions?.length === 2, 'two prompts are waiting')
+    const waiting = await state(sessionId)
+    assert.deepEqual(waiting.pendingPermissions.map(row => row.toolUseId), ['edit', 'execute'])
+    assert.equal(waiting.pendingPermission.toolUseId, 'edit')
+    const set = mode => call('claude.setPermissionMode', { sessionId, mode })
+    assert.equal(await set('acceptEdits'), true)
+    assert.equal((await state(sessionId)).pendingPermission.toolUseId, 'execute')
+    assert.equal(await set('default'), true)
+    assert.equal((await state(sessionId)).pendingPermission.toolUseId, 'execute')
+    assert.equal(await set('bypassPermissions'), true)
+    assert.equal((await ended(sessionId, from)).result, 'yes-once,yes-once')
+    assert.equal(await answer(sessionId, 'execute', { behavior: 'deny' }), false)
+    assert.deepEqual(named(eventsOf(sessionId, from), 'claude:permission-resolved'), [
+      { sessionId, toolUseId: 'edit' }, { sessionId, toolUseId: 'execute' },
+    ])
+    assert.equal((await state(sessionId)).pendingPermission, null)
+    assert.equal(await set('default'), true)
+    const again = await asked(sessionId, 'askrun:e3:command')
+    assert.equal(await set('dontAsk'), true)
+    assert.equal((await ended(sessionId, again.from)).reason, 'interrupted')
+    assert.deepEqual(outcomes(eventsOf(sessionId, again.from)), ['refused by no-once'])
+  })
+}
+
+test('a live reattach cannot silently grant pending requests, and a denial wins over a later switch', async () => {
+  const agent = fake()
+  const sessionId = await started(agent, { permissionMode: 'unknown' })
+  assert.equal((await state(sessionId)).permissionMode, 'default')
+  const { from } = await asked(sessionId, 'askrun:e1:run')
+  const options = { cwd: agent.cwd, agentPreset: agent.preset, permissionMode: 'bypassPermissions' }
+  assert.equal((await call('claude.startSession', { sessionId, options })).alreadyLive, true)
+  assert.equal((await state(sessionId)).permissionMode, 'default')
+  assert.equal(await answer(sessionId, 'e1', { behavior: 'deny' }), true)
+  assert.equal(await call('claude.setPermissionMode', { sessionId, mode: 'bypassPermissions' }), true)
+  assert.equal((await ended(sessionId, from)).reason, 'interrupted')
+  assert.deepEqual(outcomes(eventsOf(sessionId, from)), ['refused by no-once'])
+})
+
+test('automatic approval is session scoped and never grants a permanent agent rule', async () => {
+  const agent = fake()
+  const sessionId = await started(agent, { permissionMode: 'acceptEdits' })
+  const { from } = await asked(sessionId, 'askalways:e1:document')
+  await call('claude.setPermissionMode', { sessionId, mode: 'bypassPermissions' })
+  assert.equal((await state(sessionId)).pendingPermission.toolUseId, 'e1')
+  await answer(sessionId, 'e1', { behavior: 'deny' })
+  assert.equal((await ended(sessionId, from)).reason, 'interrupted')
+  assert.deepEqual(outcomes(eventsOf(sessionId, from)), ['refused by no-once'])
+})

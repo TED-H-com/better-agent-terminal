@@ -1,0 +1,19 @@
+.bac-pairing, .bac-import {
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  padding: 16px;
+  max-width: min(430px, 90vw);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.bac-pairing { margin: auto; width: 410px; }
+.bac-pairing::backdrop { background: #080a1180; }
+.bac-pairing code { display: block; margin: 10px 0 16px; font-size: 11px; color: var(--text-secondary); user-select: text; }
+.bac-pairing input { display: block; width: 100%; margin: 7px 0 15px; padding: 9px; color: inherit; background: var(--bg-primary); border: 1px solid var(--border-color); border-radius: 5px; }
+.bac-import { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 12px 0; }
+.bac-import span { width: 100%; }
+.bac-import-offer { position: fixed; z-index: 990; right: 15px; bottom: 15px; box-shadow: 0 12px 35px #0005; }
+.bac-pairing .dialog-btn.confirm, .bac-import .dialog-btn.confirm { background: var(--accent-color); color: white; }

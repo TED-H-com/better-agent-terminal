@@ -13,25 +13,34 @@ export function DashboardControl() {
   const [waiting, setWaiting] = useState(false)
   // The stop of the central and the sharing each ask once before anything happens.
   const [confirming, setConfirming] = useState<'stop' | 'share' | null>(null)
+  const flight = useRef(false)
   if (!isTauri()) return null
 
   async function run(op: DashboardOp | (() => Promise<DashboardReply>)) {
-    if (waiting) return
+    if (flight.current) return
+    flight.current = true
     setConfirming(null)
     setWaiting(true)
     const next = await (typeof op === 'function' ? op() : dashboard(op))
     setReply(next)
+    flight.current = false
     setWaiting(false)
+    if (op === 'open' && (!next.window || next.notice)) dialog.current?.showModal()
   }
 
   const view = reply && presentation(reply)
   return (
     <>
-      <button className="settings-btn bac-dashboard-button" onClick={() => {
+      <button className="settings-btn bac-dashboard-button" disabled={waiting} aria-busy={waiting}
+        onClick={() => void run('open')} title={t('dashboard.open')}>
+        {waiting ? t('dashboard.opening') : t('dashboard.title')}
+      </button>
+      <button className="settings-btn bac-dashboard-settings" disabled={waiting}
+        aria-label={t('dashboard.controls')} title={t('dashboard.controls')} onClick={() => {
         setConfirming(null)
         dialog.current?.showModal()
         void run('status')
-      }}>{t('dashboard.title')}</button>
+      }}>⚙</button>
       <dialog className="dialog bac-dashboard" aria-label={t('dashboard.title')} ref={dialog}
         onCancel={event => {
           if (confirming) {

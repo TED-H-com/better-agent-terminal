@@ -1,3 +1,5 @@
+// bac-hook: claude-message-filters
+import { assistantVisible } from '../bac/panel-cache'
 import { createBackoff, formatError, isOversizedResponse, isRemoteHistoryGap } from '../utils/resume-recovery'
 import { persistTranscriptArchive, readArchivePage, releaseArchivedSnapshots, resolveTranscriptPrompt, transcriptArchivePrefix, type ArchivePage } from '../utils/transcript-window'
 import { host, isTauri } from '../host-api'
@@ -4609,7 +4611,7 @@ const ClaudeAgentPanelContent = memo(function ClaudeAgentPanelContent({ sessionI
     if (!isToolCall(item)) {
       const msg = item as ClaudeMessage
       if (msg.role === 'user' && !showUserMsg) return null
-      if (msg.role === 'assistant' && !showAssistantMsg) return null
+      if (msg.role === 'assistant' && !assistantVisible(msg, showAssistantMsg, showThinkingMsg)) return null
     }
     if (isToolCall(item)) {
       // TodoWrite: render as a visual checklist
@@ -5298,8 +5300,6 @@ const ClaudeAgentPanelContent = memo(function ClaudeAgentPanelContent({ sessionI
         </div>
       )
     }
-    // assistant — if only thinking and thinking is hidden, skip entirely
-    if (!showThinkingMsg && !msg.content) return null
     return (
       <div key={msg.id || index} className="tl-item">
         <div className="tl-dot dot-assistant" />
@@ -5340,7 +5340,7 @@ const ClaudeAgentPanelContent = memo(function ClaudeAgentPanelContent({ sessionI
               </div>
             )
           })()}
-          {msg.content && (
+          {showAssistantMsg && msg.content && (
             <ChatMarkdown text={msg.content} cwd={markdownCwd} />
           )}
           {msg.timestamp > 0 && (
@@ -5378,7 +5378,7 @@ const ClaudeAgentPanelContent = memo(function ClaudeAgentPanelContent({ sessionI
           </div>
         )
       })()}
-      {pinnedMessages.length > 0 && (
+      {showUserMsg && pinnedMessages.length > 0 && (
         <div className="claude-pinned-messages">
           {pinnedMessages.map(msg => (
             <div key={msg.id} className="claude-pinned-item" onClick={() => scrollToUserMsg(msg.id)}>
@@ -5472,7 +5472,7 @@ const ClaudeAgentPanelContent = memo(function ClaudeAgentPanelContent({ sessionI
               return <Fragment key={item.id || `msg-${i}`}>{archiveGap}{divider}{unseen}{renderMessage(item, i)}</Fragment>
             },
           )}
-          <AgentLiveOutput live={live} showThinkingMsg={showThinkingMsg} onOutput={followOutput} />
+          <AgentLiveOutput live={live} showAssistantMsg={showAssistantMsg} showThinkingMsg={showThinkingMsg} onOutput={followOutput} />
           {interruptedSummary && !isStreaming && (
             <InterruptedTurnCard
               summary={interruptedSummary}

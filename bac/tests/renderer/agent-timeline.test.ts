@@ -420,3 +420,20 @@ test('the four switches of the timeline choose the rows', () => {
   assert.equal(isShown(system, { user: false, assistant: false, tool: false, thinking: false }), true, 'what the session notes is always shown')
   assert.equal(isShown(words, all), true)
 })
+
+test('reconnect restores every pending prompt and reconciles changes received during the snapshot', () => {
+  const edit = { toolUseId: 'e1', toolName: 'edit' }
+  const command = { toolUseId: 'e2', toolName: 'execute' }
+  const state = { permissionMode: 'default', pendingPermission: edit, pendingPermissions: [edit, command] }
+  const result = told([{
+    type: 'snapshot',
+    state,
+    missed: [
+      { type: 'permissionRequest', data: command },
+      { type: 'modeChange', mode: 'acceptEdits' },
+      { type: 'permissionResolved', toolUseId: 'e1' },
+    ],
+  }])
+  assert.equal(result.permissionMode, 'acceptEdits')
+  assert.deepEqual(result.permissions.map(row => row.toolUseId), ['e2'])
+})

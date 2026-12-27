@@ -8,6 +8,7 @@ import { handlers, registerHandler } from '../lib/protocol.mjs'
 import * as runtime from './acp-runtime.mjs'
 import { agentForPreset, configureAgent, listAgents } from './agents.mjs'
 import { claudeTurn } from './claude-turns.mjs'
+import { createAgentLogins } from './agent-login.mjs'
 
 const owned = (params) => runtime.ownsSession(params?.sessionId)
 
@@ -110,6 +111,7 @@ export function installAgentRuntime() {
   // The ":" keeps these methods to the app and to the host's own channels: a host turns the channel
   // of a remote client into a method name that never has one.
   registerHandler('bac:agents.list', async () => listAgents())
+  registerHandler('bac:agents.login', createAgentLogins())
   registerHandler('bac:agents.configure', async (params) => configureAgent(params?.id, params?.settings))
   registerHandler('bac:agents.sessions', async (params) => runtime.listSessions(params))
   registerHandler('bac:agents.controls', async (params) => runtime.controls(params))

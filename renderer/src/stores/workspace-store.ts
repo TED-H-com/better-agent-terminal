@@ -6,6 +6,7 @@ import { AgentPresetId, getAgentPreset } from '../types/agent-presets'
 import { normalizeAgentParams } from '../types/agent-profiles'
 import { clearPreviewCache } from '../components/TerminalThumbnail'
 import { settingsStore } from './settings-store'
+import { permissionsForNewTerminal } from '../bac/agent-permissions'
 import { projectPathKey } from '../utils/project-path'
 
 type Listener = () => void
@@ -554,6 +555,8 @@ class WorkspaceStore {
       ...(init?.worktreePath ? { worktreePath: init.worktreePath } : {}),
       ...(init?.worktreeBranch ? { worktreeBranch: init.worktreeBranch } : {}),
       ...(defaultModel ? { model: defaultModel } : {}),
+      // bac-hook: acp-permission-default
+      ...permissionsForNewTerminal(agentPreset),
       scrollbackBuffer: [],
       lastActivityTime: Date.now(),
       historyKey: uuidv4().replace(/-/g, '').slice(0, 12),

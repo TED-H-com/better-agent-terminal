@@ -5,11 +5,17 @@
 import { host } from '../host-api'
 import { settingsStore } from '../stores/settings-store'
 import { workspaceStore } from '../stores/workspace-store'
+import { modeOf, type AcpPermissionMode } from './agent-permissions'
 import { isBacWorktreePreset } from './agent-presets'
 import { offeredAgentFor, refreshOfferedAgents, type OfferedAgent } from './agents'
 
-/** How much the agent may do without asking. A new session asks. */
-export const PERMISSION_MODES = ['default', 'acceptEdits', 'bypassPermissions', 'dontAsk'] as const
+export { PERMISSION_MODES } from './agent-permissions'
+
+/** Remote and local hosts acknowledge a successful change with true. */
+export async function setSessionPermissionMode(sessionId: string, mode: AcpPermissionMode): Promise<boolean> {
+  if (modeOf(mode) !== mode) return false
+  return await host.claude.setPermissionMode(sessionId, mode) === true
+}
 
 /**
  * Why a session could not be opened. not_offered (the host of this window does not have the
@@ -138,7 +144,7 @@ async function open(terminalId: string, conversation: Conversation): Promise<Ope
   const terminal = workspaceStore.getState().terminals.find(item => item.id === terminalId)
   if (!terminal) return failed(agent, 'start_failed', 'The terminal was closed.')
   const load = isRecord(conversation) ? conversation.load : conversation === 'new' ? undefined : terminal.sdkSessionId
-  const permissionMode = (PERMISSION_MODES as readonly string[]).includes(terminal.permissionMode ?? '') ? terminal.permissionMode : 'default'
+  const permissionMode = modeOf(terminal.permissionMode)
 
   let started: unknown
   try {

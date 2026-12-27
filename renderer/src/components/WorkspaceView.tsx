@@ -7,6 +7,7 @@ import { workspaceStore } from '../stores/workspace-store'
 import { settingsStore } from '../stores/settings-store'
 import { ThumbnailBar } from './ThumbnailBar'
 import { CloseConfirmDialog } from './CloseConfirmDialog'
+import { AgentAccounts } from '../bac/AgentAccounts'
 import { LoginDialog } from './LoginDialog'
 import { ResizeHandle } from './ResizeHandle'
 import { FolderPicker } from './FolderPicker'
@@ -19,7 +20,8 @@ import {
   supportsRemoteLogin,
   type RemoteAuthCapabilities,
 } from '../utils/remote-auth'
-import { touchBoundedLru } from '../utils/bounded-lru'
+// bac-hook: session-cache
+import { PanelFilters, visitPanel } from '../bac/panel-cache'
 import { shouldKeepTerminalPanelMounted } from '../utils/workspace-mounts'
 import { isBacAgentPreset } from '../bac/agent-presets'
 import { restartBacAgentTerminal, stopBacAgentTerminal, withOfferedAgentPresets } from '../bac/agents'
@@ -30,9 +32,12 @@ const FileTree = lazy(() => import('./FileTree').then(m => ({ default: m.FileTre
 const GitPanel = lazy(() => import('./GitPanel').then(m => ({ default: m.GitPanel })))
 const GitHubPanel = lazy(() => import('./GitHubPanel').then(m => ({ default: m.GitHubPanel })))
 
-type WorkspaceTab = 'terminal' | 'files' | 'git' | 'github'
+// bac-hook: project-dashboard
+import { WorkspaceOverview } from '../bac/WorkspaceOverview'
+import { BAC_NAMESPACE } from '../bac/i18n'
+type WorkspaceTab = 'terminal' | 'files' | 'git' | 'github' | 'dashboard'
 const TAB_KEY = 'better-terminal-workspace-tab'
-const MAX_MOUNTED_TERMINALS_PER_WORKSPACE = 2
+
 
 type AccountMenuEntry = {
   id: string          // selector passed to the switch command
@@ -78,7 +83,7 @@ type CliVersions = { claude?: string; codex?: string }
 function loadWorkspaceTab(): WorkspaceTab {
   try {
     const saved = localStorage.getItem(TAB_KEY)
-    if (saved === 'terminal' || saved === 'files' || saved === 'git' || saved === 'github') return saved
+    if (saved === 'terminal' || saved === 'files' || saved === 'git' || saved === 'github' || saved === 'dashboard') return saved
   } catch { /* ignore */ }
   return 'terminal'
 }
@@ -468,7 +473,7 @@ export const WorkspaceView = memo(function WorkspaceView({ workspace, terminals,
   useEffect(() => {
     if (!isActive) return
 
-    const TABS: WorkspaceTab[] = hasGithubRemote ? ['terminal', 'files', 'git', 'github'] : ['terminal', 'files', 'git']
+    const TABS: WorkspaceTab[] = hasGithubRemote ? ['terminal', 'files', 'git', 'github', 'dashboard'] : ['terminal', 'files', 'git', 'dashboard']
 
     const handleCycleTab = (e: Event) => {
       const { direction } = (e as CustomEvent).detail as { direction: number }
@@ -1214,21 +1219,15 @@ export const WorkspaceView = memo(function WorkspaceView({ workspace, terminals,
   const mainTerminal = focusedTerminal || agentTerminal || terminals[0]
   const mainTerminalId = mainTerminal?.id
   const [mountedTerminalIds, setMountedTerminalIds] = useState<Set<string>>(new Set())
-  const pinnedTerminalKey = terminals
-    .filter(shouldKeepTerminalPanelMounted)
-    .map(terminal => terminal.id)
-    .sort()
-    .join('\0')
+  const [panelFilters] = useState(() => new PanelFilters())
+  const terminalKey = JSON.stringify(terminals.map(t => [t.id, shouldKeepTerminalPanelMounted(t)]))
   useEffect(() => {
-    if (!mainTerminalId) return
-    const pinned = new Set(pinnedTerminalKey ? pinnedTerminalKey.split('\0') : [])
-    setMountedTerminalIds(previous => touchBoundedLru(
-      previous,
-      mainTerminalId,
-      MAX_MOUNTED_TERMINALS_PER_WORKSPACE,
-      pinned,
-    ))
-  }, [mainTerminalId, pinnedTerminalKey])
+    const entries: [string, boolean][] = JSON.parse(terminalKey)
+    const live = new Set(entries.map(([id]) => id))
+    const pinned = new Set(entries.filter(([, pin]) => pin).map(([id]) => id))
+    panelFilters.prune(live)
+    setMountedTerminalIds(previous => visitPanel(previous, mainTerminalId, live, pinned))
+  }, [mainTerminalId, terminalKey, panelFilters])
 
   useEffect(() => {
     if (host.debug.isDebugMode !== true) return
@@ -1291,7 +1290,20 @@ export const WorkspaceView = memo(function WorkspaceView({ workspace, terminals,
             {t('workspace.github')}
           </button>
         )}
+        <button type="button" aria-pressed={activeTab === 'dashboard'}
+          className={`workspace-tab-btn ${activeTab === 'dashboard' ? 'active' : ''}`}
+          onClick={() => handleTabChange('dashboard')}>
+          {t('dashboard.title', { ns: BAC_NAMESPACE })}
+        </button>
         <div className="workspace-tab-spacer" />
+        {isActive && <AgentAccounts
+          key={JSON.stringify([isRemoteConnected, remoteHostLabel, remoteEndpointLabel])}
+          connected={isRemoteConnected}
+          remoteLabel={remoteHostLabel && remoteEndpointLabel
+            ? `${remoteHostLabel} (${remoteEndpointLabel})`
+            : remoteHostLabel ?? remoteEndpointLabel ?? undefined}
+          capabilities={remoteAuthCapabilities}
+        />}
         {accountChip && (
           <div className="workspace-account-chip-wrap">
             <button
@@ -1437,6 +1449,7 @@ export const WorkspaceView = memo(function WorkspaceView({ workspace, terminals,
               className={`terminal-wrapper ${terminal.id === mainTerminal?.id ? 'active' : 'hidden'}`}
             >
               <MainPanel
+                panelFilters={panelFilters}
                 terminal={terminal}
                 isActive={isActive && activeTab === 'terminal' && terminal.id === mainTerminal?.id}
                 onClose={handleCloseTerminal}
@@ -1479,6 +1492,12 @@ export const WorkspaceView = memo(function WorkspaceView({ workspace, terminals,
             <GitHubPanel workspaceFolderPath={workspace.folderPath} onSendToClaude={handleSendToClaude} />
           </div>
         </Suspense>
+      )}
+
+      {activeTab === 'dashboard' && (
+        <WorkspaceOverview key={JSON.stringify([workspace.id, workspace.folderPath, remoteHostLabel, remoteEndpointLabel])}
+          workspace={workspace} terminals={terminals} active={isActive} remote={remoteHostLabel} connected={isRemoteConnected}
+          onFocus={handleFocus} onGit={() => handleTabChange('git')} />
       )}
 
       {/* Resize handle for thumbnail bar */}

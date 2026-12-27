@@ -19,7 +19,11 @@ const WorkerPanel = lazy(() => import('./WorkerPanel').then(m => ({ default: m.W
 // bac-hook: agent-panel-load
 const AcpAgentPanel = lazy(() => import('../bac/AcpAgentPanel').then(m => ({ default: m.AcpAgentPanel })))
 
+// bac-hook: panel-filters
+import type { PanelFilters } from '../bac/panel-cache'
+
 interface MainPanelProps {
+  panelFilters: PanelFilters
   terminal: TerminalInstance
   isActive: boolean
   onClose: (id: string) => void
@@ -30,7 +34,7 @@ interface MainPanelProps {
   onRequestLogin?: (kind: 'claude' | 'codex') => void
 }
 
-export const MainPanel = memo(function MainPanel({ terminal, isActive, onClose, onRestart, onSwitchApiVersion, workspaceId, isRemoteConnected = false, onRequestLogin }: Readonly<MainPanelProps>) {
+export const MainPanel = memo(function MainPanel({ panelFilters, terminal, isActive, onClose, onRestart, onSwitchApiVersion, workspaceId, isRemoteConnected = false, onRequestLogin }: Readonly<MainPanelProps>) {
   const isWorker = !!terminal.procfilePath
   const isAgent = terminal.agentPreset && terminal.agentPreset !== 'none'
   const isClaudeChannelAgent = terminal.agentPreset === 'claude-channel'
@@ -51,10 +55,9 @@ export const MainPanel = memo(function MainPanel({ terminal, isActive, onClose, 
   const [isEditing, setIsEditing] = useState(false)
   const [editValue, setEditValue] = useState(displayTitle)
   const [showPromptBox, setShowPromptBox] = useState(false)
-  const [showUserMsg, setShowUserMsg] = useState(true)
-  const [showAssistantMsg, setShowAssistantMsg] = useState(true)
-  const [showToolMsg, setShowToolMsg] = useState(true)
-  const [showThinkingMsg, setShowThinkingMsg] = useState(true)
+  const [filters, setFilters] = useState(() => panelFilters.get(terminal.id))
+  const { showUserMsg, showAssistantMsg, showToolMsg, showThinkingMsg } = filters
+  const toggle = (key: keyof typeof filters) => setFilters(panelFilters.toggle(terminal.id, key))
 
   const handleDoubleClick = () => {
     setEditValue(displayTitle)
@@ -113,7 +116,8 @@ export const MainPanel = memo(function MainPanel({ terminal, isActive, onClose, 
           <div className="msg-filter-bar" style={agentColorStyle}>
             <button
               className={`msg-filter-btn${showUserMsg ? ' active' : ''}`}
-              onClick={() => setShowUserMsg(v => !v)}
+              aria-pressed={showUserMsg}
+              onClick={() => toggle('showUserMsg')}
               title={showUserMsg ? t('claude.hideUserMessages') : t('claude.showUserMessages')}
             >
               <span className="msg-filter-dot" style={{ background: 'var(--accent-color)' }} />
@@ -121,7 +125,8 @@ export const MainPanel = memo(function MainPanel({ terminal, isActive, onClose, 
             </button>
             <button
               className={`msg-filter-btn${showAssistantMsg ? ' active' : ''}`}
-              onClick={() => setShowAssistantMsg(v => !v)}
+              aria-pressed={showAssistantMsg}
+              onClick={() => toggle('showAssistantMsg')}
               title={showAssistantMsg ? t('claude.hideAssistantMessages') : t('claude.showAssistantMessages')}
             >
               <span className="msg-filter-dot" style={{ background: 'var(--text-secondary)' }} />
@@ -131,7 +136,8 @@ export const MainPanel = memo(function MainPanel({ terminal, isActive, onClose, 
               <>
                 <button
                   className={`msg-filter-btn${showToolMsg ? ' active' : ''}`}
-                  onClick={() => setShowToolMsg(v => !v)}
+                  aria-pressed={showToolMsg}
+                  onClick={() => toggle('showToolMsg')}
                   title={showToolMsg ? t('claude.hideToolMessages') : t('claude.showToolMessages')}
                 >
                   <span className="msg-filter-dot" style={{ background: '#10b981' }} />
@@ -139,7 +145,8 @@ export const MainPanel = memo(function MainPanel({ terminal, isActive, onClose, 
                 </button>
                 <button
                   className={`msg-filter-btn${showThinkingMsg ? ' active' : ''}`}
-                  onClick={() => setShowThinkingMsg(v => !v)}
+                  aria-pressed={showThinkingMsg}
+                  onClick={() => toggle('showThinkingMsg')}
                   title={showThinkingMsg ? t('claude.hideThinkingMessages') : t('claude.showThinkingMessages')}
                 >
                   <span className="msg-filter-dot" style={{ background: 'var(--agent-color, var(--claude-accent))' }} />

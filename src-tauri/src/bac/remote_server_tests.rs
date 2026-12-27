@@ -644,18 +644,31 @@ mod bac_tests {
                 "commands":[],"images":false}}})
         );
 
+        fake.answer(
+            "bac:agents.login",
+            json!({"state":"signedOut","private":"no"}),
+        );
+        let status =
+            json!({"channel":"bac:agent-login","params":{"agentId":"agy","action":"status"}});
+        assert_eq!(
+            invoke(&mut ws, status),
+            json!({"ok":true,"value":{"state":"signedOut"}})
+        );
+
         // The sidecar was asked under its own method names, with its own parameter names.
         let asked = json!([
             {"method":"bac:agents.list","params":{}},
             {"method":"bac:agents.sessions","params":{"id":"agy","cwd":"/repo"}},
             {"method":"bac:agents.controls","params":{"sessionId":"t-1"}},
-            {"method":"bac:agents.setControl","params":{"sessionId":"t-1","id":"model","value":"m-2"}}
+            {"method":"bac:agents.setControl","params":{"sessionId":"t-1","id":"model","value":"m-2"}},
+            {"method":"bac:agents.login","params":{"action":"status","agentId":"agy"}}
         ]);
         assert_eq!(fake.call("fixture.calls"), asked);
 
         // What does not parse is refused before the sidecar is asked.
         for refused in [
             json!({"channel":"bac:agents","params":{"agentId":"agy"}}),
+            json!({"channel":"bac:agent-login","params":{"agentId":"grok","action":"start","command":"no"}}),
             json!({"channel":"bac:agent-sessions","params":{"agentId":"agy"}}),
             json!({"channel":"bac:agent-controls","params":{"sessionId":"t 1"}}),
             json!({"channel":"bac:agent-set-control","params":{"sessionId":"t-1","controlId":"model"}}),
@@ -696,7 +709,10 @@ mod bac_tests {
             "UNSUPPORTED_VERSION"
         );
         assert_eq!(error(invoke(&mut v1, list)), "NOT_OPTED_IN");
-        assert_eq!(fake.call("fixture.calls").as_array().unwrap().len(), 6);
+        assert_eq!(
+            fake.call("fixture.calls").as_array().unwrap().len(),
+            asked.as_array().unwrap().len() + 2
+        );
         v1.close(None).unwrap();
         ws.close(None).unwrap();
     }

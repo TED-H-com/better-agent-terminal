@@ -70,6 +70,7 @@ const ASKS = {
   ask: { kind: 'edit', options: EVERY_ANSWER, reported: true },
   askallow: { kind: 'edit', options: [ALLOW_ONCE], reported: true },
   askrun: { kind: 'execute', options: EVERY_ANSWER, reported: true },
+  askalways: { kind: 'edit', options: [EVERY_ANSWER[1], EVERY_ANSWER[2]], reported: true },
   askbare: { kind: 'edit', options: EVERY_ANSWER, reported: false },
 }
 
@@ -140,7 +141,7 @@ async function runTurn(sessionId, prompt) {
   session.history.push({ role: 'user', text: said })
   let stopReason = 'end_turn'
   const lines = said.split('\n').map((line) => line.trim()).filter(Boolean)
-  const scripted = lines.some((line) => /^(say|think|tool|fail|diff|ask|askallow|askrun|askbare|plan|commands|mode|usage|big|config|wait|stubborn|stop|error|crash)\b/.test(line))
+  const scripted = lines.some((line) => /^(say|think|tool|fail|diff|ask|askallow|askrun|askbare|askalways|askpair|plan|commands|mode|usage|big|config|wait|stubborn|stop|error|crash)\b/.test(line))
   let usage
   const answer = async (value) => {
     const size = Math.max(1, Math.ceil(value.length / 3))
@@ -171,6 +172,11 @@ async function runTurn(sessionId, prompt) {
       const [toolCallId, path] = [rest[0], rest.slice(1).join(':')]
       update(sessionId, { sessionUpdate: 'tool_call', toolCallId, title: `Edit ${path}`, kind: 'edit', status: 'completed',
         locations: [{ path }], content: [{ type: 'diff', path, oldText: 'old line\n', newText: 'new line\n' }] })
+    } else if (verb === 'askpair') {
+      const outcomes = await Promise.all(['edit', 'execute'].map(kind => ask('session/request_permission', {
+        sessionId, toolCall: { toolCallId: kind, title: kind, kind }, options: EVERY_ANSWER,
+      })))
+      await answer(outcomes.map(reply => reply.result?.outcome?.optionId).join(','))
     } else if (ASKS[verb]) {
       const { kind, options, reported } = ASKS[verb]
       const [toolCallId, title] = [rest[0], rest.slice(1).join(':')]

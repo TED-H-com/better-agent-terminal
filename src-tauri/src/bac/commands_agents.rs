@@ -47,6 +47,7 @@ fn local(op: &str) -> Option<Value> {
 /// method name that never has one, so these are reached only through this command.
 fn method(op: &str) -> Option<&'static str> {
     match op {
+        "login" => Some("bac:agents.login"),
         "list" => Some("bac:agents.list"),
         "configure" => Some("bac:agents.configure"),
         "sessions" => Some("bac:agents.sessions"),
@@ -72,6 +73,7 @@ fn is_remote_profile_window(app: &AppHandle, window: &WebviewWindow) -> bool {
 fn remote_request(op: &str, params: &Map<String, Value>) -> Option<(&'static str, Value)> {
     let given = |name: &str| params.get(name).cloned().unwrap_or(Value::Null);
     match op {
+        "login" => Some(("bac:agent-login", Value::Object(params.clone()))),
         "list" => Some(("bac:agents", json!({}))),
         "sessions" => Some((
             "bac:agent-sessions",
@@ -103,6 +105,7 @@ fn remote_value(op: &str, mut value: Value) -> Value {
             }
             agents
         }
+        "login" => value,
         "sessions" => part("sessions"),
         _ => part("controls"),
     }
@@ -128,6 +131,8 @@ fn ask_remote(
     let not_offered = || {
         if op == "list" {
             Ok(Value::Null)
+        } else if op == "login" {
+            Ok(json!({"state":"unsupported"}))
         } else {
             Err(failed(
                 "The host of this window does not offer these agents.".into(),
@@ -266,7 +271,14 @@ mod tests {
 
     #[test]
     fn every_operation_is_a_sidecar_method_that_no_remote_channel_is_turned_into() {
-        let operations = ["list", "configure", "sessions", "controls", "setControl"];
+        let operations = [
+            "login",
+            "list",
+            "configure",
+            "sessions",
+            "controls",
+            "setControl",
+        ];
         for op in operations {
             let name = method(op).unwrap_or_else(|| panic!("{op} has no method"));
             assert_eq!(name, format!("bac:agents.{op}"));
@@ -368,6 +380,26 @@ mod tests {
         assert_eq!(host.ask("list", json!({})).ok(), Some(offered));
         assert_eq!(host.sent.len(), 4);
         assert_eq!(host.asked, [agents::Request::List, agents::Request::List]);
+    }
+
+    #[test]
+    fn a_login_is_answered_by_the_connected_host_only() {
+        let mut host = Host::answering(Some(
+            json!({"state":"pending","loginId":"first","private":"no"}),
+        ));
+        let request = json!({"agentId":"grok","action":"start"});
+        assert_eq!(
+            host.ask("login", request.clone()).unwrap(),
+            json!({"state":"pending","loginId":"first"})
+        );
+        assert_eq!(
+            host.sent,
+            ["bac:agent-login", "bac:hello", "bac:agent-login"]
+        );
+        let unavailable = ask_remote(&Value::Null, "login", &fields(request), &mut |_, _| {
+            panic!("upstream host")
+        });
+        assert_eq!(unavailable.unwrap(), json!({"state":"unsupported"}));
     }
 
     #[test]

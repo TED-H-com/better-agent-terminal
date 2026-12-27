@@ -1542,3 +1542,7 @@ mod tests {
         assert_eq!(migrated["windows"][0]["workspaces"][0]["id"], "w1");
     }
 }
+
+// bac-hook: same-device-pairing
+#[path = "bac_pairing.rs"]
+pub mod bac_pairing;

@@ -12,9 +12,21 @@
 
 **Merges:** put features in our own modules, crates and i18n namespace. Keep changes in upstream files small and explained. Never reformat, rename, reorder, clean up or fix unrelated upstream code, hand-edit locks, or reshape existing IPC contracts.
 
+## Workspace and host controls
+
+- **Dashboard** beside **GitHub** shows only the selected workspace. Filter its sessions by activity, pending actions or worktrees, jump to a session, or open Git from the current branch and recent commits. This view reads BAT data and does not scan the fleet or start Central.
+- Recently visited session panels stay mounted within a workspace. Each terminal remembers its own **You**, **Message**, **Tool** and **Thinking** filters while that workspace is mounted. Up to eight idle panels are cached alongside active sessions, prompts and terminals.
+- Open **Agent accounts** in the upper right to check Claude, Codex, Antigravity and Grok on the selected host. Choose **Sign in** to start the provider flow. For Antigravity, open the Google page and return its code to this dialog. For Grok, enter the displayed device code on the provider page. Cancelling stops the pending login. Upgrade both ends for remote ACP sign-in and mode changes.
+- Use the same-device import on first launch or in Profiles. If there are no remote profiles, it creates inactive aliases for pairings from the original BAT. For existing profiles it fills missing tokens only for unambiguous matches by TLS fingerprint and remote profile. Existing credentials and the original BAT store are preserved. For an unmatched profile, select it and enter its token or matching WSS connection URL in the masked pairing dialog. The saved destination and fingerprint are retained.
+
+- 左下角 **Dashboard** 直接開啟全機隊總覽，旁邊的齒輪可管理中央服務。**GitHub** 右側的 **Dashboard** 只讀取目前工作區的工作階段、待處理項目、工作樹與 Git 資訊，點選項目可直接切回對應畫面。
+- 同一工作區會保留最近使用的工作階段。每個終端機各自記住 You、Message、Tool、Thinking 的顯示設定。最多快取八個閒置面板，執行中與等待回覆的工作階段另外保留。
+- 右上角的帳號區會查詢目標主機上的 Claude、Codex、Antigravity 與 Grok。點選登入，再依畫面指示完成授權。Antigravity 使用 Google 授權碼，Grok 使用裝置碼。遠端 ACP 登入及權限切換需要桌面和主機兩端一起升級。
+- 首次啟動或在設定檔面板可一鍵補齊原版 BAT 同機配對資料。未設定任何遠端主機時會一併加入設定檔，並維持離線。已有遠端主機時只填入 TLS 指紋和遠端設定檔能唯一對應的缺漏項目，保留原版資料和既有憑證。仍缺憑證時，點選該主機即可在遮蔽輸入框貼上 token 或指紋相符的 WSS 連線網址。
+
 ## Dashboard window
 
-Open **Dashboard** in the sidebar, then **Choose…** and select a trusted Connector program. Prefer `batc` from the Connector package or installer. The installer keeps `~/.local/bin/batc` pointing to the current version, so the saved path survives updates. The app passes the `managed-runtime` subcommand itself. It can also run `batc-managed-runtime` directly from the data directory where Connector Desktop unpacks it. That path can change when Connector Desktop updates. On Windows both names require `.exe` and ignore ASCII case.
+Open **Dashboard** on the lower left for the fleet. One click opens or focuses the window. While it opens, further clicks are disabled. Use the gear beside it for service controls and **Choose…** to select a trusted Connector program. Prefer `batc` from the Connector package or installer. The installer keeps `~/.local/bin/batc` pointing to the current version, so the saved path survives updates. The app passes the `managed-runtime` subcommand itself. It can also run `batc-managed-runtime` directly from the data directory where Connector Desktop unpacks it. That path can change when Connector Desktop updates. On Windows both names require `.exe` and ignore ASCII case.
 
 Choosing runs the program to check its protocol and support for the embedded Dashboard. The app saves only the chosen program path in `<application data>/bac/dashboard.json`. Use **Check again** to inspect the current choice and any stop record without starting a service. No stop record alone can prove that the central is running.
 
@@ -89,11 +101,19 @@ The tests in `bac/tests/sidecar/` run the sidecar's runtime for the agents that 
 
 New profiles use ordinary permission prompts. Codex starts in `workspace-write` with `on-request`. A remembered mode still applies, including an explicit bypass. Check existing profiles before handing over work.
 
+In Antigravity and Grok terminals, choose **BAT permissions** and **Apply**. **Ask** shows every ACP permission request. **Auto-accept edits** allows reads, searches and edits. **Refuse requests** declines requests that offer a one-time refusal. **All permissions allowed** automatically approves one-time requests, including commands. Use it only in trusted projects. Applying a mode while requests are waiting also acts on eligible pending requests. BAT leaves permanent choices to you. An agent's own mode and any rules it has already saved remain separate.
+
+Under **Settings → Agent**, save a default for each agent. It applies on this device to new terminals and worktrees in the selected profile. Remote defaults are bound to the selected connection and host profile. Existing terminals retain their own choices. Changes require confirmation from the session host before the terminal saves them.
+
 On Linux with a systemd user manager, its D-Bus socket, cgroup v2 and the systemd command-line tools, each interactive Codex session uses its own transient scope. Abort and close wait for that scope to empty. Aborting a turn keeps its conversation available to resume. This guarantee covers processes in that scope. It cannot undo writes made before cancellation or stop work delegated outside the scope. Other environments retain the host's normal interrupt behavior. Check the target files before retrying. These controls do not change PM ownership or recovery.
 
 A hard Claude abort emits one terminal for the running send. A denied ACP tool request followed by an empty end of turn is reported as `interrupted`. When the agent replies, check individual tool outcomes before treating the requested changes as complete.
 
 新設定預設要求正常授權。Codex 預設使用 `workspace-write` 與 `on-request`，既有設定仍會保留。使用舊設定前，請檢查是否曾選擇略過授權。
+
+在 Antigravity 或 Grok 終端機的「BAT 權限」中選擇模式，再按「套用」。「逐次詢問」會顯示每個 ACP 權限請求。「自動允許編輯」允許讀取、搜尋與編輯。「拒絕請求」會在有單次拒絕選項時自動拒絕。「全部自動允許」會核准所有單次權限請求，包含執行指令，請只在信任的專案使用。切換時也會處理符合條件的待處理請求。永久授權仍需手動確認。代理程式自己的模式和已儲存的規則維持原狀。
+
+「設定」的代理程式頁面可分別儲存各代理程式的預設值。設定只套用至這部裝置上目前設定檔的新終端機與工作樹。遠端設定會綁定連線和主機設定檔。既有終端機保留各自的選擇，權限變更要等主機確認才會儲存。
 
 Linux 若具備 systemd 使用者服務、D-Bus、cgroup v2 與 systemd 指令，每個互動式 Codex 工作會使用獨立的程序群組。中止或關閉時會等待群組清空。中止後仍能續接對話。中止前的寫入及群組外的工作無法撤銷。其他環境沿用主機的中止行為，重試前請確認檔案。PM 的所有權與復原規則維持原樣。
 

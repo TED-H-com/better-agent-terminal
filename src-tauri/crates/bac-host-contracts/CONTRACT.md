@@ -428,7 +428,7 @@ enforce the following guarantees:
 
 ## Agents that run in their own programs
 
-Antigravity and Grok run on the host as their own programs. Four channels of one
+Antigravity and Grok run on the host as their own programs. Five channels of one
 feature, `agents`, tell a client that shows a window of the host what the host
 offers of them. `bac:hello` advertises `agents: true`; a host from before this
 feature has no such key, which a client reads as "not offered". A session of
@@ -440,6 +440,7 @@ section starts or ends one.
 | Channel | Params (exactly these keys) | Value |
 |---|---|---|
 | `bac:agents` | `{}` | `{ hostId, agents: [Agent] }` |
+| `bac:agent-login` | `{ agentId, action }` plus the fields below | `{ state }` plus the fields below |
 | `bac:agent-sessions` | `{ agentId, cwd }` | `{ hostId, agentId, sessions: [Conversation] }` |
 | `bac:agent-controls` | `{ sessionId }` | `{ hostId, sessionId, controls: Controls or null }` |
 | `bac:agent-set-control` | `{ sessionId, controlId, value }` | `{ hostId, sessionId, controls: Controls or null }` |
@@ -452,15 +453,37 @@ section starts or ends one.
 
 Invalid parameters return `INVALID_REQUEST` with a static `details.field`
 (`params`, `params.agentId`, `params.cwd`, `params.sessionId`,
-`params.controlId`, or `params.value`), before the host's runtime is asked.
+`params.controlId`, `params.value`, `params.action`, `params.loginId`, or
+`params.code`), before the host's runtime is asked.
+
+The optional `bac:agent-login` channel is for `agy` and `grok`. An older host
+may offer agents but answer `UNKNOWN_CHANNEL`. The client shows unavailable
+and never tries a local login in its place. Claude and Codex keep their
+existing native authentication channels.
+
+| Action | Additional params | Expected result |
+|---|---|---|
+| `status` | none | `signedIn`, `signedOut`, `unknown`, `missing`, or `busy` |
+| `start` | none | `pending` with an opaque `loginId` |
+| `poll` | `loginId` | `authorization` with a URL for agy, `device` with a URL and code for Grok, `pending`, or the final state |
+| `submit` | `loginId`, `code` (agy only, 1–4096 printable non-space ASCII characters) | `pending` |
+| `cancel` | `loginId` | `cancelled` or the final state |
+
+Each provider allows one login at a time. The CLI on the selected host owns
+all credential storage. A challenge expires after ten minutes. The client
+checks the HTTPS origin before opening a challenge and discards the
+one-time fields on close. Failure states include `failed`, `expired`,
+`busy`, `unsupported` and `missing`. A successful CLI exit triggers a fresh
+status probe before the client sees `signedIn`. Grok uses model discovery
+without a model turn and rechecks an initial signed-out response once.
 
 A value holds the fields named here and no others. What else the host's runtime
 knows of an agent (the program it starts, its arguments, its environment
 variables, where the program was found) does not leave the host:
 
 - `Agent`: `id`, `name`, `presets` (the session types that start it),
-  `available` (its program was found on the host), and `signIn` (what a user
-  runs in a terminal on the host to sign in, or `""`).
+  `available` (its program was found on the host), and `signIn` (the
+  legacy command hint for older clients, or `""`).
 - `Conversation`: `sdkSessionId`, `timestamp` (milliseconds since 1970, `0` when
   not known), and `preview`, cut to `PREVIEW_BYTES` (`1,024`) bytes at a
   character boundary. At most `SESSIONS_LIMIT` (`50`) are returned.

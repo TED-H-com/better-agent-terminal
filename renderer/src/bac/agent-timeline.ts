@@ -202,7 +202,10 @@ export function reduceTimeline(timeline: AgentTimeline, event: AgentEvent): Agen
       // The whole state of a session, as the host has it: nothing of ours is older than it.
       const state = isRecord(event.state) ? event.state : {}
       const meta = isRecord(state.meta) ? state.meta : {}
-      const permission = permissionOf(state.pendingPermission)
+      // A legacy host exposes the first prompt only. New hosts also send the
+      // queue so reconnecting won't strand the other pending requests.
+      const pending = Array.isArray(state.pendingPermissions) ? state.pendingPermissions : [state.pendingPermission]
+      const permissions = pending.map(permissionOf).filter((item): item is AgentPermission => item !== null)
       let next: AgentTimeline = {
         ...timeline,
         items: normalizeMessageItems(state.messages),
@@ -210,7 +213,7 @@ export function reduceTimeline(timeline: AgentTimeline, event: AgentEvent): Agen
         streamingThinking: text(state.streamingThinking),
         running: state.isStreaming === true || meta.isStreaming === true,
         runtimeStatus: text(meta.runtimeStatus) || null,
-        permissions: permission ? [permission] : [],
+        permissions,
         permissionMode: text(state.permissionMode) || timeline.permissionMode,
         meta: metaOf(state.meta),
       }

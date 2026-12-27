@@ -110,12 +110,28 @@ function localDashboard(op) {
   if (op === 'choose') Object.assign(dashboard, {
     runtime: 'ready', program: join(scratch, 'batc'), version: '0.2.21',
   })
-  if (op === 'open' && !dashboard.window) {
+  if (op === 'open' && dashboard.runtime === 'ready' && !dashboard.window) {
     handoffs++
     dashboard.central = 'running'
     dashboard.window = true
   }
   return { ...dashboard, notice: op === 'stop' ? 'refused' : null }
+}
+
+// No provider contact. The separate login tests cover the CLI process and the host wire.
+let accountTarget = false
+const signedIn = new Set()
+function accountAction({ agentId, action, loginId, code }) {
+  if (action === 'status') return { state: signedIn.has(agentId) ? 'signedIn' : 'signedOut' }
+  if (action === 'start') return { state: 'pending', loginId: agentId + '-one' }
+  if (loginId !== agentId + '-one') throw new Error('wrong sign-in handle')
+  if (action === 'cancel') return { state: 'cancelled' }
+  if (agentId === 'grok') return { state: 'device', code: 'TEST-CODE', url: 'https://accounts.x.ai/device' }
+  if (action === 'submit' && code === 'fixture') {
+    signedIn.add('agy')
+    return { state: 'signedIn' }
+  }
+  return { state: 'authorization', url: 'https://accounts.google.com/o/oauth2/auth' }
 }
 
 const calls = []
@@ -125,16 +141,40 @@ let modeChangesLost = 0
 async function app(cmd, args) {
   calls.push({ cmd, args })
   switch (cmd) {
+    case 'app_get_window_index': return 1
+    case 'profile_list': return {
+      profiles: [accountTarget
+        ? { id: 'p-test', type: 'remote', name: 'Fixture host', remoteHost: 'host.example', remoteToken: 'test', remoteFingerprint: 'test' }
+        : { id: 'p-test', type: 'local', name: 'Default' }],
+      activeProfileIds: ['p-test'],
+    }
+    case 'remote_connect': case 'remote_attach_profile': return {}
     case 'bac_dashboard': return localDashboard(args.op)
     case 'workspace_load': return saved.workspace
     case 'workspace_save': saved.workspace = args.data; return true
     case 'settings_load': return JSON.stringify({ language })
     // What the app answers when it neither serves other computers nor shows one.
     case 'remote_server_status': return { running: false, port: null, fingerprint: null, bindInterface: null, boundHost: null, clients: [] }
-    case 'remote_client_status': return { connected: false, info: null }
+    case 'remote_client_status': return accountTarget ? {
+      connected: true, info: { host: 'host.example', port: 9876 },
+      capabilities: { remoteAuth: { claude: 'paste-code-v1', codex: 'device-code-v1' } },
+    } : { connected: false, info: null }
     // The app's own list, which does not have the presets of these agents.
     case 'agent_get_supported_session_types': return ['claude-code', 'claude-code-worktree', 'codex-agent', 'codex-agent-worktree']
+    case 'claude_auth_status': return { loggedIn: signedIn.has('claude') }
+    case 'claude_auth_login_start': return { ok: true, url: 'https://claude.ai/oauth/authorize', loginId: 'claude-one' }
+    case 'claude_auth_login_submit_code':
+      if (args.loginId !== 'claude-one' || args.code !== 'fixture') throw new Error('wrong Claude code')
+      signedIn.add('claude')
+      return { success: true }
+    case 'codex_account_list': return { accounts: [{ active: true, authenticated: signedIn.has('codex') }] }
+    case 'codex_account_login_device_start': return { ok: true, url: 'https://auth.openai.com/codex/device', code: 'TEST-1234', loginId: 'codex-one' }
+    case 'codex_account_login_device_poll':
+      if (args.loginId !== 'codex-one') throw new Error('wrong Codex sign-in handle')
+      signedIn.add('codex')
+      return { status: 'success' }
     case 'bac_agents':
+      if (args.op === 'login') return offered ? accountAction(args.params) : { state: 'unsupported' }
       if (args.op === 'updatePolicy') return updatePolicy()
       if (!offered) {
         if (args.op === 'list') return null
@@ -220,6 +260,12 @@ const panel = page.locator('.bac-agent-panel:visible')
 const input = panel.locator('textarea.claude-input')
 const timeline = panel.locator('.claude-timeline')
 const option = (text) => panel.locator('.claude-permission-option', { hasText: text })
+const permissions = panel.locator('.bac-agent-mode')
+const permissionSelect = permissions.locator('select')
+const changeMode = async (mode, waiting = false) => {
+  await permissionSelect.selectOption(mode)
+  await permissions.getByRole('button', { name: waiting ? texts.mode.applyWaiting : texts.mode.apply, exact: true }).click()
+}
 const modelSelect = panel.locator('select.claude-effort-select').filter({ has: page.locator('option[value="fake-small"]') })
 const named = (text, name) => text.replace('{{name}}', name)
 if (shotDir) mkdirSync(shotDir, { recursive: true })
@@ -385,12 +431,18 @@ await step('a model chosen in the panel reaches the agent and is kept by the ter
   expect(agy.received('session/set_model').at(-1)?.params?.modelId === 'fake-small', 'the agent was told')
 })
 
-await step('what the agent may do without asking is changed with a click', async () => {
-  const button = panel.locator('.claude-status-btn')
-  expect((await button.innerText()) === texts.mode.default, `the session asks: ${await button.innerText()}`)
-  await button.click()
+await step('the mode picker lists the available choices and asks for explicit confirmation', async () => {
+  expect(await permissionSelect.inputValue() === 'default', 'the session asks')
+  expect(same(await permissionSelect.locator('option').allInnerTexts(), [
+    texts.mode.default, texts.mode.acceptEdits, texts.mode.dontAsk, texts.mode.bypassPermissions,
+  ]), 'all permission modes are named')
+  await permissionSelect.selectOption('bypassPermissions')
+  await permissions.getByRole('button', { name: texts.mode.cancel }).click()
+  expect(await permissionSelect.inputValue() === 'default', 'a cancelled bypass changes nothing')
+  expect(of('claude_set_permission_mode').length === 0, 'nothing reached the host')
+  await changeMode('acceptEdits')
   await until(async () => (await rig.state('t-agy')).permissionMode === 'acceptEdits', 'the session accepts edits')
-  expect((await button.innerText()) === texts.mode.acceptEdits, 'the panel says so')
+  expect(await permissionSelect.inputValue() === 'acceptEdits', 'the panel says so')
   await until(() => terminalSaved('t-agy').permissionMode === 'acceptEdits', 'the terminal keeps the mode')
   await say('ask:e2:Edit other.ts\nsay:Edited without a question')
   await answered('Edited without a question')
@@ -400,24 +452,41 @@ await step('what the agent may do without asking is changed with a click', async
 })
 
 await step('a mode change that does not reach the session is said, and the session keeps its mode', async () => {
-  const button = panel.locator('.claude-status-btn')
   const notice = panel.locator('.bac-agent-notice-bar')
   modeChangesLost = 1
-  await button.click()
+  await changeMode('bypassPermissions')
   await until(async () => (await notice.count()) === 1, 'the panel says that the change was not taken')
   const [before, after] = named(texts.controls.failed, 'Antigravity').split('{{error}}')
   const said = await notice.innerText()
   expect(said === `${before}The app did not answer.${after}`, `the reason is said: ${said}`)
   expect((await rig.state('t-agy')).permissionMode === 'acceptEdits', 'the session still accepts edits')
+  expect(terminalSaved('t-agy').permissionMode === 'acceptEdits', 'a failed bypass is never stored')
+  expect(await permissionSelect.inputValue() === 'acceptEdits', 'failed switches return to the confirmed mode')
   await shot('mode-not-taken')
   // Back to the mode of the session; a change that is taken ends the notice.
   for (const mode of ['dontAsk', 'default', 'acceptEdits']) {
-    await button.click()
+    await changeMode(mode)
     await until(async () => (await rig.state('t-agy')).permissionMode === mode, `the session has ${mode}`)
   }
   await until(async () => (await notice.count()) === 0, 'nothing is said any more')
-  expect((await button.innerText()) === texts.mode.acceptEdits, 'the panel shows the mode of the session')
+  expect(await permissionSelect.inputValue() === 'acceptEdits', 'the panel shows the mode of the session')
   await until(() => terminalSaved('t-agy').permissionMode === 'acceptEdits', 'the terminal keeps the mode')
+})
+
+await step('a switch while a command waits approves it once and updates subsequent prompts', async () => {
+  await say('askrun:e3:Run script\naskrun:e4:Run second script\nsay:commands done')
+  const card = panel.locator('.claude-permission-card')
+  await card.waitFor({ timeout: 20_000 })
+  await permissionSelect.selectOption('bypassPermissions')
+  expect((await rig.state('t-agy')).pendingPermission?.toolUseId === 'e3', 'selecting alone cannot answer a pending prompt')
+  await shot('permission-switch')
+  await changeMode('bypassPermissions', true)
+  await answered('commands done')
+  await idle()
+  expect(agy.answers().slice(-2).every(item => item.outcome.optionId === 'yes-once'), 'both commands were approved once')
+  await until(() => terminalSaved('t-agy').permissionMode === 'bypassPermissions', 'the confirmed mode is saved')
+  await changeMode('acceptEdits')
+  await until(() => terminalSaved('t-agy').permissionMode === 'acceptEdits', 'edits only again')
 })
 
 await step('a restart ends the agent and loads the conversation again', async () => {
@@ -438,7 +507,7 @@ await step('a restart ends the agent and loads the conversation again', async ()
   expect(agy.received('session/load').length === 1, 'the agent was asked to load the conversation')
   await answered('Hello from the scripted agent')
   expect((await panel.locator('.bac-agent-notice-bar').count()) === 0, 'nothing is said about a conversation that was not loaded')
-  expect((await panel.locator('.claude-status-btn').innerText()) === texts.mode.acceptEdits, 'the mode is the one the terminal keeps')
+  expect(await permissionSelect.inputValue() === 'acceptEdits', 'the mode is the one the terminal keeps')
   await shot('restarted')
 })
 
@@ -513,20 +582,20 @@ await step('the sidebar offers a local central and asks for a runtime', async ()
   expect(await shows(local.local), 'the central is on this computer')
   expect(await control(local.open).isDisabled(), 'opening needs a runtime')
   await shot('dashboard-unset')
-  actions('status')
+  actions('open')
   await control(local.choose).click()
   await until(() => shows(dashboard.program), 'the saved program is visible')
   expect((await controls.innerText()).includes('0.2.21'), 'the version is visible')
-  actions('status', 'choose')
+  actions('open', 'choose')
 })
 
 await step('opening twice asks the desktop twice and the launcher once', async () => {
   await control(local.open).click()
   await until(() => shows(local.running), 'the central is running')
-  actions('status', 'choose', 'open')
+  actions('open', 'choose', 'open')
   await control(local.focus).click()
   await drawn()
-  actions('status', 'choose', 'open', 'open')
+  actions('open', 'choose', 'open', 'open')
   expect(handoffs === 1 && await control(local.focus).isVisible(), 'the same Dashboard window stays open')
   await shot('dashboard')
 })
@@ -536,12 +605,12 @@ await step('cancelling leaves the central alone and one confirmed stop can be re
   expect(await shows(local.warning), 'the shared central warning is visible')
   await control(local.cancel).click()
   await drawn()
-  actions('status', 'choose', 'open', 'open')
+  actions('open', 'choose', 'open', 'open')
   await control(local.stop).click()
-  actions('status', 'choose', 'open', 'open')
+  actions('open', 'choose', 'open', 'open')
   await control(local.confirm).click()
   await until(() => shows(local.refused), 'the refusal is shown')
-  actions('status', 'choose', 'open', 'open', 'stop')
+  actions('open', 'choose', 'open', 'open', 'stop')
   expect(await control(local.focus).isVisible(), 'the window remains available')
   await shot('dashboard-refused')
 })
@@ -559,7 +628,7 @@ await step('refused runtime picks leave the running central and its controls ava
     await shot('dashboard-' + notice)
   }
   pickNotice = null
-  actions('status', 'choose', 'open', 'open', 'stop', 'choose', 'choose')
+  actions('open', 'choose', 'open', 'open', 'stop', 'choose', 'choose')
 })
 
 await step('the Dashboard directs the user to batc when the saved program is unavailable', async () => {
@@ -570,6 +639,19 @@ await step('the Dashboard directs the user to batc when the saved program is una
     expect(/\bbatc\b(?!-)/.test(text), 'the program to choose is batc')
   }
   await shot('dashboard-invalid')
+  await control(local.close).click()
+})
+
+await step('a ready Dashboard opens in one request and the controls can still check status', async () => {
+  Object.assign(dashboard, { runtime: 'ready', version: '0.2.23', central: 'running', window: false })
+  const start = of('bac_dashboard').length
+  await page.locator('.bac-dashboard-button').click()
+  await until(() => of('bac_dashboard').length === start + 1, 'one direct native request')
+  await drawn()
+  expect(!await controls.isVisible(), 'no extra settings step')
+  await page.locator('.bac-dashboard-settings').click()
+  await until(() => shows(local.running), 'settings can still check Central')
+  expect(same(of('bac_dashboard').slice(start).map(row => row.args.op), ['open', 'status']), 'open before status')
   await control(local.close).click()
 })
 
@@ -624,7 +706,13 @@ await step('the settings say where the agents are and store how one is started',
   const section = page.locator('.bac-agent-settings')
   for (let index = 0; index < (await tabs.count()) && (await section.count()) === 0; index += 1) await tabs.nth(index).click()
   expect((await section.count()) === 2, `a form for each agent, saw ${await section.count()}`)
+  const agyDefault = section.filter({ hasText: 'Antigravity' }).locator('.bac-agent-mode')
+  await agyDefault.locator('select').selectOption('bypassPermissions')
+  await agyDefault.getByRole('button', { name: texts.mode.save }).click()
+  await until(async () => await agyDefault.locator('button').count() === 0, 'the default is saved')
+  expect((await rig.state('t-agy')).permissionMode === 'acceptEdits', 'defaults leave open terminals alone')
   const grok = section.filter({ hasText: 'Grok' })
+  expect(await grok.locator('.bac-agent-mode select').inputValue() === 'default', 'Grok still asks')
   await grok.scrollIntoViewIfNeeded()
   expect((await grok.innerText()).includes(texts.settings.missing.replace('{{command}}', 'grok')), 'the form says that the program was not found')
   const fields = grok.locator('input[type="text"]')
@@ -662,6 +750,29 @@ await step('after that the terminal of the agent starts and answers', async () =
   await shot('second-agent')
 })
 
+await step('the project dashboard switches cached sessions without mixing filters or reading history', async () => {
+  const filters = page.locator('.msg-filter-bar:visible .msg-filter-btn')
+  const reads = () => of('claude_get_session_state', 'claude_start_session').length
+  const before = reads()
+  const dashboardRequests = of('bac_dashboard').length
+  await filters.nth(1).click()
+  expect(await filters.nth(3).getAttribute('aria-pressed') === 'true', 'thinking stays enabled')
+  const tab = page.locator('.workspace-tab-btn', { hasText: texts.dashboard.title })
+  await tab.click()
+  const entries = page.locator('.bac-session-row:visible')
+  await until(async () => (await entries.count()) === 2, 'only the current workspace appears')
+  await shot('workspace-overview')
+  await entries.filter({ hasText: 'Antigravity' }).first().click()
+  await until(async () => await filters.nth(1).getAttribute('aria-pressed') === 'true', 'other session uses its own filters')
+  await tab.click()
+  await entries.filter({ hasText: 'Grok' }).first().click()
+  await until(async () => await filters.nth(1).getAttribute('aria-pressed') === 'false', 'the prior filter was retained')
+  await filters.nth(1).click()
+  await answered('Hello from the other agent')
+  expect(reads() === before, 'switching requires no full state read or new agent')
+  expect(of('bac_dashboard').length === dashboardRequests, 'no fleet-wide operation')
+})
+
 await step('closing a terminal ends its session', async () => {
   await page.locator('.main-panel-actions:visible .action-btn.danger').click()
   await page.locator('.dialog .dialog-btn.confirm').last().click()
@@ -685,6 +796,7 @@ await step('a terminal added from the menu gets a session of its own', async () 
   currentId = added.id
   await until(() => startsOf(added.id).length === 1, 'its session is started')
   await until(() => input.isEnabled(), 'the message box is open')
+  expect(startsOf(added.id)[0].args.options.permissionMode === 'bypassPermissions', 'only this new terminal gets the explicit profile default')
   expect(startsOf(added.id)[0].args.options.cwd === agy.cwd, 'in the folder of the workspace')
   expect(of('pty_create').length === 0, 'and no shell')
   expect((await timeline.innerText()).includes(texts.panel.empty), 'its conversation is a new one')
@@ -713,7 +825,7 @@ await step('a page that is loaded again shows the session that is running, witho
   await until(() => input.isEnabled(), 'the message box is open')
   await answered('Hello from the scripted agent')
   expect(of('claude_start_session').length === starts, 'no start was asked for')
-  expect((await panel.locator('.claude-status-btn').innerText()) === texts.mode.acceptEdits, 'the mode is the one of the session')
+  expect(await permissionSelect.inputValue() === 'acceptEdits', 'the mode is the one of the session')
   await until(async () => (await modelSelect.count()) === 1, 'what the agent offers is read again')
   await input.fill('/')
   await until(async () => (await panel.locator('.claude-slash-name').count()) === 2, 'the commands the agent published earlier are offered')
@@ -765,9 +877,44 @@ await step('a window of a remote host shows the agents of that host, and not how
   await page.locator('.settings-panel').waitFor({ state: 'detached', timeout: 10_000 })
 })
 
+await step('Agent accounts shows the four statuses, signs in with OAuth and device codes, and cancels only its own flow', async () => {
+  accountTarget = true
+  await sending
+  await page.reload()
+  await page.locator('.bac-accounts-button').click()
+  const dialog = page.locator('.bac-accounts')
+  const row = id => dialog.locator('[data-provider="' + id + '"]')
+  for (const id of ['claude', 'codex', 'agy', 'grok']) {
+    await row(id).getByText(texts.accounts.signedOut, { exact: true }).waitFor({ timeout: 5000 })
+  }
+  expect((await dialog.locator('.bac-accounts-target').innerText()).includes('Fixture host'), 'sign-in targets the selected host')
+  await shot('accounts')
+  await row('claude').locator('button').click()
+  const claudeCode = page.locator('.dialog .dialog-input')
+  await claudeCode.fill('fixture')
+  await claudeCode.press('Enter')
+  await row('claude').getByText(texts.accounts.signedIn, { exact: true }).waitFor({ timeout: 5000 })
+  await row('codex').locator('button').click()
+  await page.getByText('TEST-1234', { exact: true }).waitFor({ timeout: 5000 })
+  await row('codex').getByText(texts.accounts.signedIn, { exact: true }).waitFor({ timeout: 5000 })
+  await row('agy').locator('button').click()
+  const input = dialog.locator('input[type=password]')
+  await input.fill('fixture')
+  await input.press('Enter')
+  await dialog.getByText(texts.accounts.signedIn, { exact: true }).waitFor({ timeout: 5000 })
+  await dialog.locator('.cancel').click()
+  await row('agy').getByText(texts.accounts.signedIn, { exact: true }).waitFor({ timeout: 5000 })
+  await row('grok').locator('button').click()
+  await dialog.getByText('TEST-CODE', { exact: true }).waitFor({ timeout: 5000 })
+  await dialog.locator('.cancel').click()
+  await until(() => of('bac_agents').some(({ args }) => args.params?.action === 'cancel' && args.params?.loginId === 'grok-one'), 'cancel the Grok login')
+  await dialog.locator('.cancel').click()
+})
+
 await step('a window whose host does not offer the agents starts nothing', async () => {
   const starts = of('claude_start_session').length
   offered = false
+  accountTarget = false
   await sending
   await page.reload()
   const card = panel.locator('.claude-permission-card')

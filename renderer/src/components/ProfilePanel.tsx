@@ -1,3 +1,6 @@
+// bac-hook: profile-pairing
+import { ImportPairings, Pairing } from '../bac/PairingDialog'
+import { needsPairing } from '../bac/pairing'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { parseConnectionUrl } from '../utils/connection-url'
@@ -33,6 +36,7 @@ interface ProfilePanelProps {
 
 export function ProfilePanel({ onClose, onSwitchNewWindow, onProfileRenamed }: ProfilePanelProps) {
   const { t } = useTranslation()
+  const [pairing, setPairing] = useState<ProfileEntry | null>(null)
   const [profiles, setProfiles] = useState<ProfileEntry[]>([])
   const [activeProfileIds, setActiveProfileIds] = useState<string[]>(['default'])
   const [windowProfileId, setWindowProfileId] = useState<string | null>(null)
@@ -405,6 +409,8 @@ export function ProfilePanel({ onClose, onSwitchNewWindow, onProfileRenamed }: P
   }
 
   const handleSwitchRequest = (profileId: string) => {
+    const profile = profiles.find(p => p.id === profileId)
+    if (profile && needsPairing(profile)) { setPairing(profile); return }
     if (profileId === windowProfileId) return
     onSwitchNewWindow(profileId)
   }
@@ -421,6 +427,11 @@ export function ProfilePanel({ onClose, onSwitchNewWindow, onProfileRenamed }: P
           <button className="settings-close" onClick={onClose}>&times;</button>
         </div>
         <div className="settings-body" style={{ padding: '16px' }}>
+          {pairing && <Pairing target={pairing} cancel={() => setPairing(null)} connected={() => {
+            setPairing(null)
+            onSwitchNewWindow(pairing.id)
+          }} />}
+          {!pairing && <ImportPairings onImported={async () => setProfiles((await host.profile.listLocal()).profiles)} />}
           <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
             <button className="profile-action-btn" onClick={handleSaveCurrent} title={t('profiles.saveCurrent')}>
               {t('profiles.saveCurrent')}

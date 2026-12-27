@@ -12,9 +12,10 @@ use serde_json::{Map, Value};
 
 pub const AGENTS_ENABLED: bool = true;
 pub const AGENT_TURN_IDS_ENABLED: bool = true;
-/// Channel, feature and whether it is enabled, as in `wire::STAGE_A_CHANNELS`. The four
+/// Channel, feature and whether it is enabled, as in `wire::STAGE_A_CHANNELS`. The five
 /// channels are one feature.
-pub const AGENT_CHANNELS: [(&str, &str, bool); 4] = [
+pub const AGENT_CHANNELS: [(&str, &str, bool); 5] = [
+    ("bac:agent-login", "agents", AGENTS_ENABLED),
     ("bac:agents", "agents", AGENTS_ENABLED),
     ("bac:agent-sessions", "agents", AGENTS_ENABLED),
     ("bac:agent-controls", "agents", AGENTS_ENABLED),
@@ -33,6 +34,7 @@ pub const PREVIEW_BYTES: usize = 1_024;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Request {
     List,
+    Login(Login),
     Sessions {
         agent_id: String,
         cwd: String,
@@ -48,6 +50,87 @@ pub enum Request {
     ClaudeTurn {
         session_id: String,
         client_message_id: String,
+    },
+}
+
+// A login runs only the selected host's CLI. Keep paste-back codes and opaque login
+// handles out of debug output, including when this request is nested in another type.
+#[derive(Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Login {
+    agent_id: String,
+    action: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    login_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    code: Option<String>,
+}
+
+impl std::fmt::Debug for Login {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Login")
+            .field("agent_id", &self.agent_id)
+            .field("action", &self.action)
+            .finish_non_exhaustive()
+    }
+}
+
+fn login(params: &Map<String, Value>) -> Result<Request, OperationError> {
+    let agent_id = id(params, "agentId", "params.agentId")?;
+    if !matches!(agent_id.as_str(), "agy" | "grok") {
+        return Err(OperationError::InvalidRequest("params.agentId"));
+    }
+    let action = id(params, "action", "params.action")?;
+    let login_id = || id(params, "loginId", "params.loginId");
+    let (login_id, code) = match action.as_str() {
+        "status" | "start" => {
+            only(params, &["agentId", "action"])?;
+            (None, None)
+        }
+        "poll" | "cancel" => {
+            only(params, &["agentId", "action", "loginId"])?;
+            (Some(login_id()?), None)
+        }
+        "submit" if agent_id == "agy" => {
+            only(params, &["agentId", "action", "loginId", "code"])?;
+            let code = text(params, "code", "params.code", 1..=4096)?;
+            if !code.bytes().all(|b| b.is_ascii_graphic()) {
+                return Err(OperationError::InvalidRequest("params.code"));
+            }
+            (Some(login_id()?), Some(code))
+        }
+        _ => return Err(OperationError::InvalidRequest("params.action")),
+    };
+    Ok(Request::Login(Login {
+        agent_id,
+        action,
+        login_id,
+        code,
+    }))
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(tag = "state", rename_all = "camelCase")]
+enum LoginReply {
+    SignedIn,
+    SignedOut,
+    Unknown,
+    Missing,
+    Unsupported,
+    Busy,
+    Failed,
+    Expired,
+    Cancelled,
+    Pending {
+        #[serde(rename = "loginId", skip_serializing_if = "Option::is_none")]
+        login_id: Option<String>,
+    },
+    Authorization {
+        url: String,
+    },
+    Device {
+        url: String,
+        code: String,
     },
 }
 
@@ -92,6 +175,7 @@ pub fn parse(
 ) -> Option<Result<Request, OperationError>> {
     let session_id = || id(params, "sessionId", "params.sessionId");
     Some(match channel {
+        "bac:agent-login" => login(params),
         "bac:agents" => only(params, &[]).map(|()| Request::List),
         "bac:agent-sessions" => only(params, &["agentId", "cwd"]).and_then(|()| {
             Ok(Request::Sessions {
@@ -301,6 +385,24 @@ pub fn reply(host_id: &str, request: &Request, answer: Value) -> Result<Value, O
                 session_id,
                 controls: read(answer)?,
             })
+        }
+        Request::Login(login) => {
+            let value = read::<LoginReply>(answer)?;
+            match &value {
+                LoginReply::Authorization { .. }
+                    if login.agent_id != "agy" || login.action != "poll" =>
+                {
+                    return Err(OperationError::Internal)
+                }
+                LoginReply::Device { .. } if login.agent_id != "grok" || login.action != "poll" => {
+                    return Err(OperationError::Internal)
+                }
+                LoginReply::Pending { login_id: Some(_) } if login.action != "start" => {
+                    return Err(OperationError::Internal)
+                }
+                _ => {}
+            }
+            serde_json::to_value(value)
         }
         Request::ClaudeTurn { .. } => serde_json::to_value(read::<ClaudeTurn>(answer)?),
     }
