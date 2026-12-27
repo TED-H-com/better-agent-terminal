@@ -73,7 +73,7 @@ function AgentLaunchForm({ agent }: { agent: OfferedAgent }) {
         <textarea rows={3} spellCheck={false} value={form.env} onChange={event => edit('env', event.target.value)} />
         <p className="settings-hint">{t('settings.envHint')}</p>
       </div>
-      {agent.signIn && <p className="settings-hint">{t('settings.signIn', { command: agent.signIn })}</p>}
+      {agent.signIn && <p className="settings-hint">{t('settings.signIn')}</p>}
       <div className="bac-agent-settings-actions">
         <button className="settings-btn" onClick={save} disabled={saving}>{t('settings.save')}</button>
         <button className="settings-btn" onClick={() => store({})} disabled={saving || !agent.custom}>{t('settings.useDefaults')}</button>
@@ -92,7 +92,7 @@ function RemoteAgent({ agent }: { agent: OfferedAgent }) {
       <AgentPermissionDefault agent={agent.id} name={agent.name} />
       <p className="settings-hint">{agent.available ? t('settings.remoteInstalled') : t('settings.remoteMissing')}</p>
       <p className="settings-hint">{t('settings.remoteSetup', { name: agent.name })}</p>
-      {agent.signIn && <p className="settings-hint">{t('settings.remoteSignIn', { command: agent.signIn })}</p>}
+      {agent.signIn && <p className="settings-hint">{t('settings.remoteSignIn')}</p>}
     </div>
   )
 }

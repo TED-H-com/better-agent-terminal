@@ -643,3 +643,38 @@ fn hello_names_claude_turns_with_their_own_channel() {
             "retryable":false,"details":{"field":"params.clientMessageId"}}})
     );
 }
+
+#[test]
+fn login_accepts_only_agent_auth_actions_and_scopes_challenges_to_the_initiator() {
+    let channel = "bac:agent-login";
+    for request in [
+        json!({"agentId":"gemini","action":"start"}),
+        json!({"agentId":"agy","action":"start","command":"/tmp/login"}),
+        json!({"agentId":"grok","action":"submit","loginId":"a","code":"b"}),
+        json!({"agentId":"agy","action":"submit","loginId":"a","code":"a\nb"}),
+        json!({"agentId":"agy","action":"cancel"}),
+        json!({"agentId":"agy","action":"logout"}),
+    ] {
+        assert!(parsed(channel, request).is_err());
+    }
+    let submit = parsed(
+        channel,
+        json!({"agentId":"agy","action":"submit","loginId":"handle","code":"paste-back"}),
+    )
+    .unwrap();
+    let debug = format!("{submit:?}");
+    assert!(!debug.contains("handle") && !debug.contains("paste-back"));
+    let status = parsed(channel, json!({"agentId":"grok","action":"status"})).unwrap();
+    assert_eq!(
+        reply(HOST, &status, json!({"state":"signedIn","private":"no"})).unwrap(),
+        json!({"state":"signedIn"})
+    );
+    let prompt = json!({"state":"device","url":"https://accounts.x.ai/device","code":"AAAA-BBBB"});
+    assert!(reply(HOST, &status, prompt.clone()).is_err());
+    let poll = parsed(
+        channel,
+        json!({"agentId":"grok","action":"poll","loginId":"abc"}),
+    )
+    .unwrap();
+    assert_eq!(reply(HOST, &poll, prompt.clone()).unwrap(), prompt);
+}

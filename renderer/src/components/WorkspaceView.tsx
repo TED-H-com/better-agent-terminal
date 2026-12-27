@@ -7,6 +7,7 @@ import { workspaceStore } from '../stores/workspace-store'
 import { settingsStore } from '../stores/settings-store'
 import { ThumbnailBar } from './ThumbnailBar'
 import { CloseConfirmDialog } from './CloseConfirmDialog'
+import { AgentAccounts } from '../bac/AgentAccounts'
 import { LoginDialog } from './LoginDialog'
 import { ResizeHandle } from './ResizeHandle'
 import { FolderPicker } from './FolderPicker'
@@ -1295,6 +1296,14 @@ export const WorkspaceView = memo(function WorkspaceView({ workspace, terminals,
           {t('dashboard.title', { ns: BAC_NAMESPACE })}
         </button>
         <div className="workspace-tab-spacer" />
+        {isActive && <AgentAccounts
+          key={JSON.stringify([isRemoteConnected, remoteHostLabel, remoteEndpointLabel])}
+          connected={isRemoteConnected}
+          remoteLabel={remoteHostLabel && remoteEndpointLabel
+            ? `${remoteHostLabel} (${remoteEndpointLabel})`
+            : remoteHostLabel ?? remoteEndpointLabel ?? undefined}
+          capabilities={remoteAuthCapabilities}
+        />}
         {accountChip && (
           <div className="workspace-account-chip-wrap">
             <button

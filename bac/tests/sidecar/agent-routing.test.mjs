@@ -63,7 +63,7 @@ test('the methods added for these agents and for Claude turns have names that no
   // and a "-" joins the words around it. No channel is turned into a name with a ":" in it, and a
   // channel that starts with "bac:" is answered by the host itself.
   const added = [...handlers.keys()].filter((method) => /^bac/i.test(method)).sort()
-  assert.deepEqual(added, ['bac:agents.configure', 'bac:agents.controls', 'bac:agents.list', 'bac:agents.sessions', 'bac:agents.setControl', 'bac:claude.turn'])
+  assert.deepEqual(added, ['bac:agents.configure', 'bac:agents.controls', 'bac:agents.list', 'bac:agents.login', 'bac:agents.sessions', 'bac:agents.setControl', 'bac:claude.turn'])
 })
 
 test('a session id belongs to the agent it was last started with', async () => {

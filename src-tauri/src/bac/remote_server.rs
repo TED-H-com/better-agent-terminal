@@ -334,6 +334,7 @@ fn agent_call(request: &agents::Request) -> (&'static str, Value) {
     use agents::Request;
     use serde_json::json;
     match request {
+        Request::Login(login) => ("bac:agents.login", json!(login)),
         Request::List => ("bac:agents.list", json!({})),
         Request::Sessions { agent_id, cwd } => {
             ("bac:agents.sessions", json!({ "id": agent_id, "cwd": cwd }))
@@ -369,6 +370,9 @@ fn dispatch_agents(
 ) -> Result<Value, workspace::OperationError> {
     let (method, params) = agent_call(request);
     let failed = |reason: &str| {
+        if matches!(request, agents::Request::Login(_)) {
+            return workspace::OperationError::AgentRequestFailed;
+        }
         eprintln!(
             "[tauri] {}",
             crate::connection_diagnostics::redact(&format!("[bac.agents] {method}: {reason}"))

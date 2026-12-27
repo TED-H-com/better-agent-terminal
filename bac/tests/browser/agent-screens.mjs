@@ -118,6 +118,22 @@ function localDashboard(op) {
   return { ...dashboard, notice: op === 'stop' ? 'refused' : null }
 }
 
+// No provider contact. The separate login tests cover the CLI process and the host wire.
+let accountTarget = false
+const signedIn = new Set()
+function accountAction({ agentId, action, loginId, code }) {
+  if (action === 'status') return { state: signedIn.has(agentId) ? 'signedIn' : 'signedOut' }
+  if (action === 'start') return { state: 'pending', loginId: agentId + '-one' }
+  if (loginId !== agentId + '-one') throw new Error('wrong sign-in handle')
+  if (action === 'cancel') return { state: 'cancelled' }
+  if (agentId === 'grok') return { state: 'device', code: 'TEST-CODE', url: 'https://accounts.x.ai/device' }
+  if (action === 'submit' && code === 'fixture') {
+    signedIn.add('agy')
+    return { state: 'signedIn' }
+  }
+  return { state: 'authorization', url: 'https://accounts.google.com/o/oauth2/auth' }
+}
+
 const calls = []
 const session = (args, more = {}) => ({ sessionId: args.sessionId, ...more })
 // How many of the next mode changes the app does not get to the sidecar.
@@ -125,6 +141,14 @@ let modeChangesLost = 0
 async function app(cmd, args) {
   calls.push({ cmd, args })
   switch (cmd) {
+    case 'app_get_window_index': return 1
+    case 'profile_list': return {
+      profiles: [accountTarget
+        ? { id: 'p-test', type: 'remote', name: 'Fixture host', remoteHost: 'host.example', remoteToken: 'test', remoteFingerprint: 'test' }
+        : { id: 'p-test', type: 'local', name: 'Default' }],
+      activeProfileIds: ['p-test'],
+    }
+    case 'remote_connect': case 'remote_attach_profile': return {}
     case 'bac_dashboard': return localDashboard(args.op)
     case 'app_get_window_index': return 1
     case 'profile_list': return { profiles: [{ id: 'p-test', type: 'local', name: 'Default' }], activeProfileIds: ['p-test'] }
@@ -133,10 +157,26 @@ async function app(cmd, args) {
     case 'settings_load': return JSON.stringify({ language })
     // What the app answers when it neither serves other computers nor shows one.
     case 'remote_server_status': return { running: false, port: null, fingerprint: null, bindInterface: null, boundHost: null, clients: [] }
-    case 'remote_client_status': return { connected: false, info: null }
+    case 'remote_client_status': return accountTarget ? {
+      connected: true, info: { host: 'host.example', port: 9876 },
+      capabilities: { remoteAuth: { claude: 'paste-code-v1', codex: 'device-code-v1' } },
+    } : { connected: false, info: null }
     // The app's own list, which does not have the presets of these agents.
     case 'agent_get_supported_session_types': return ['claude-code', 'claude-code-worktree', 'codex-agent', 'codex-agent-worktree']
+    case 'claude_auth_status': return { loggedIn: signedIn.has('claude') }
+    case 'claude_auth_login_start': return { ok: true, url: 'https://claude.ai/oauth/authorize', loginId: 'claude-one' }
+    case 'claude_auth_login_submit_code':
+      if (args.loginId !== 'claude-one' || args.code !== 'fixture') throw new Error('wrong Claude code')
+      signedIn.add('claude')
+      return { success: true }
+    case 'codex_account_list': return { accounts: [{ active: true, authenticated: signedIn.has('codex') }] }
+    case 'codex_account_login_device_start': return { ok: true, url: 'https://auth.openai.com/codex/device', code: 'TEST-1234', loginId: 'codex-one' }
+    case 'codex_account_login_device_poll':
+      if (args.loginId !== 'codex-one') throw new Error('wrong Codex sign-in handle')
+      signedIn.add('codex')
+      return { status: 'success' }
     case 'bac_agents':
+      if (args.op === 'login') return offered ? accountAction(args.params) : { state: 'unsupported' }
       if (args.op === 'updatePolicy') return updatePolicy()
       if (!offered) {
         if (args.op === 'list') return null
@@ -803,9 +843,44 @@ await step('a window of a remote host shows the agents of that host, and not how
   await page.locator('.settings-panel').waitFor({ state: 'detached', timeout: 10_000 })
 })
 
+await step('Agent accounts shows the four statuses, signs in with OAuth and device codes, and cancels only its own flow', async () => {
+  accountTarget = true
+  await sending
+  await page.reload()
+  await page.locator('.bac-accounts-button').click()
+  const dialog = page.locator('.bac-accounts')
+  const row = id => dialog.locator('[data-provider="' + id + '"]')
+  for (const id of ['claude', 'codex', 'agy', 'grok']) {
+    await row(id).getByText(texts.accounts.signedOut, { exact: true }).waitFor({ timeout: 5000 })
+  }
+  expect((await dialog.locator('.bac-accounts-target').innerText()).includes('Fixture host'), 'sign-in targets the selected host')
+  await shot('accounts')
+  await row('claude').locator('button').click()
+  const claudeCode = page.locator('.dialog .dialog-input')
+  await claudeCode.fill('fixture')
+  await claudeCode.press('Enter')
+  await row('claude').getByText(texts.accounts.signedIn, { exact: true }).waitFor({ timeout: 5000 })
+  await row('codex').locator('button').click()
+  await page.getByText('TEST-1234', { exact: true }).waitFor({ timeout: 5000 })
+  await row('codex').getByText(texts.accounts.signedIn, { exact: true }).waitFor({ timeout: 5000 })
+  await row('agy').locator('button').click()
+  const input = dialog.locator('input[type=password]')
+  await input.fill('fixture')
+  await input.press('Enter')
+  await dialog.getByText(texts.accounts.signedIn, { exact: true }).waitFor({ timeout: 5000 })
+  await dialog.locator('.cancel').click()
+  await row('agy').getByText(texts.accounts.signedIn, { exact: true }).waitFor({ timeout: 5000 })
+  await row('grok').locator('button').click()
+  await dialog.getByText('TEST-CODE', { exact: true }).waitFor({ timeout: 5000 })
+  await dialog.locator('.cancel').click()
+  await until(() => of('bac_agents').some(({ args }) => args.params?.action === 'cancel' && args.params?.loginId === 'grok-one'), 'cancel the Grok login')
+  await dialog.locator('.cancel').click()
+})
+
 await step('a window whose host does not offer the agents starts nothing', async () => {
   const starts = of('claude_start_session').length
   offered = false
+  accountTarget = false
   await sending
   await page.reload()
   const card = panel.locator('.claude-permission-card')

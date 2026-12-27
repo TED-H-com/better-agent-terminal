@@ -506,12 +506,20 @@ fn run_claude_cli_native(
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
-                if !status.success() {
-                    return Err(status.to_string());
-                }
                 let mut stdout = String::new();
                 if let Some(mut pipe) = child.stdout.take() {
                     let _ = pipe.read_to_string(&mut stdout);
+                }
+                // A signed-out Claude CLI exits 1 with structured status. Preserve only
+                // that explicit negative result and keep other failures unavailable.
+                if !status.success() {
+                    if args == ["auth", "status"]
+                        && status.code() == Some(1)
+                        && signed_out_status(&stdout)
+                    {
+                        return Ok(r#"{"loggedIn":false}"#.to_string());
+                    }
+                    return Err(status.to_string());
                 }
                 return Ok(stdout);
             }
@@ -524,6 +532,11 @@ fn run_claude_cli_native(
             Err(err) => return Err(err.to_string()),
         }
     }
+}
+
+fn signed_out_status(stdout: &str) -> bool {
+    let value = parse_auth_status_stdout(stdout);
+    value.get("loggedIn").or_else(|| value.get("authenticated")) == Some(&Value::Bool(false))
 }
 
 fn parse_auth_status_stdout(stdout: &str) -> Value {
@@ -6123,6 +6136,10 @@ mod tests {
 
     #[test]
     fn auth_status_parser_returns_null_on_invalid_json() {
+        assert!(signed_out_status(r#"{"loggedIn":false}"#));
+        assert!(signed_out_status(r#"{"authenticated":false}"#));
+        assert!(!signed_out_status(r#"{"loggedIn":true}"#));
+        assert!(!signed_out_status("connection failed"));
         let parsed = parse_auth_status_stdout(r#"{"authenticated":true,"email":"u@example.com"}"#);
         assert_eq!(parsed["authenticated"], true);
         assert_eq!(parsed["email"], "u@example.com");

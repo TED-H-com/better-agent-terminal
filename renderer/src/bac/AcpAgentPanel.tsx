@@ -146,10 +146,7 @@ function FailureCard({ name, failure, onRetry, onOwnModel }: {
         {t(code === 'not_offered' ? 'failure.titleUnknown' : 'failure.title', { name })}
       </div>
       <div className="claude-permission-desc">{t(`failure.${code}`, { name })}</div>
-      {code === 'sign_in_required'
-        ? failure.signIn && <div className="claude-permission-command"><strong>{failure.signIn}</strong></div>
-        : failure.message && <div className="bac-agent-detail">{failure.message}</div>}
-      {code === 'sign_in_required' && failure.detail && <div className="bac-agent-detail">{failure.detail}</div>}
+      {code !== 'sign_in_required' && failure.message && <div className="bac-agent-detail">{failure.message}</div>}
       <div className="claude-permission-options">
         {code === 'model_not_offered' && (
           <div className="claude-permission-option" onClick={onOwnModel}>
