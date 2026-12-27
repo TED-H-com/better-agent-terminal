@@ -186,7 +186,7 @@
       ],
       "added": 17,
       "removed": 3,
-      "digest": "f094303aff5d79c0cd6f229eae621d5ea71f3cbe57b29bc5588c9f5a32b17600"
+      "digest": "5aab56f1f76cae1900a6f787a20bc2c14bd271bcd103a3e806990d551983e7a0"
     },
     {
       "path": "renderer/src/components/AboutPanel.tsx",
@@ -288,7 +288,7 @@
       ],
       "added": 11,
       "removed": 0,
-      "digest": "eac9aad24713df49f1eca249142ab51f8c1a578f0ecba3886ca6488830844967"
+      "digest": "9bac1c92377d26c2a9eb42a023e06fcc6da564c813a337b375b9f1b7dba8a79a"
     },
     {
       "path": "renderer/src/components/SettingsPanel.tsx",

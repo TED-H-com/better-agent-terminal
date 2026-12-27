@@ -1,5 +1,5 @@
 // bac-hook: missing-pairing
-import { ImportPairings, Pairing } from './bac/Pairing'
+import { ImportPairings, Pairing } from './bac/PairingDialog'
 import { needsPairing, type PairingTarget } from './bac/pairing'
 import { createBackoff, formatError } from './utils/resume-recovery'
 import { host, isTauri } from './host-api'

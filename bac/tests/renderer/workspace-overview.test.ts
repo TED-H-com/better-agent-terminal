@@ -36,3 +36,10 @@ test('pairing requires the selected remote, an unchanged pin and an empty slot',
   assert.equal(pairingInput('wss://example.test?fp=ab:cd&token=fixture','AB:CD'), 'fixture')
   assert.equal(pairingInput('fixture', 'AB:CD'), 'fixture')
 })
+
+test('extensionless Suite imports resolve unambiguously on case-insensitive desktops', async () => {
+  const { readdir } = await import('node:fs/promises')
+  const paths = await readdir(new URL('../../../renderer/src/bac/', import.meta.url))
+  const modules = paths.filter(p => /\.tsx?$/.test(p)).map(p => p.toLowerCase().replace(/\.tsx?$/, ''))
+  assert.equal(new Set(modules).size, modules.length, 'component and helper names must have distinct stems')
+})

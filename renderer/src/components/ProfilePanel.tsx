@@ -1,5 +1,5 @@
 // bac-hook: profile-pairing
-import { ImportPairings, Pairing } from '../bac/Pairing'
+import { ImportPairings, Pairing } from '../bac/PairingDialog'
 import { needsPairing } from '../bac/pairing'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
