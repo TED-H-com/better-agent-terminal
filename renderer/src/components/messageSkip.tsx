@@ -1,3 +1,5 @@
+// bac-hook: hidden-message-filter
+import { assistantVisible } from '../bac/panel-cache'
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isToolCall, type ClaudeMessage, type ClaudeToolCall } from '../types/claude-agent'
@@ -20,21 +22,13 @@ const SKIP_LABEL_KEY: Record<HiddenKind, string> = {
   thinking: 'claude.skippedThinking',
 }
 
-// Mirrors the early `return null` filter checks inside each panel's
-// renderMessage() and buckets each hidden item by its structural kind.
-// MUST stay in sync with ClaudeAgentPanel/CodexAgentPanel renderMessage:
-//   - tool calls hidden when !showToolMsg
-//   - user messages hidden when !showUserMsg
-//   - assistant messages hidden when !showAssistantMsg
-//   - thinking-only assistant messages hidden when !showThinkingMsg && !content
-// Returns the kind bucket of a hidden item, or null when the item is visible.
+// A mixed row remains visible if either of its two parts is enabled.
 export function classifyHiddenKind(item: StreamItem, f: MessageFilterFlags): HiddenKind | null {
   if (isToolCall(item)) return f.showToolMsg ? null : 'tool'
   const msg = item as ClaudeMessage
   if (msg.role === 'user') return f.showUserMsg ? null : 'you'
   if (msg.role === 'assistant') {
-    const hidden = !f.showAssistantMsg || (!f.showThinkingMsg && !msg.content)
-    if (!hidden) return null
+    if (assistantVisible(msg, f.showAssistantMsg, f.showThinkingMsg)) return null
     return msg.thinking && !msg.content ? 'thinking' : 'message'
   }
   return null

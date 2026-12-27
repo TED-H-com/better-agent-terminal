@@ -1,3 +1,5 @@
+// bac-hook: independent-message-filters
+import { assistantVisible } from '../bac/panel-cache'
 import { createBackoff, formatError, isOversizedResponse, isRemoteHistoryGap, remoteHistoryCursor } from '../utils/resume-recovery'
 import { persistTranscriptArchive, readArchivePage, releaseArchivedSnapshots, resolveTranscriptPrompt, transcriptArchivePrefix, type ArchivePage } from '../utils/transcript-window'
 import { host, isTauri } from '../host-api'
@@ -4034,7 +4036,7 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
     if (!isToolCall(item)) {
       const msg = item as ClaudeMessage
       if (msg.role === 'user' && !showUserMsg) return null
-      if (msg.role === 'assistant' && !showAssistantMsg) return null
+      if (msg.role === 'assistant' && !assistantVisible(msg, showAssistantMsg, showThinkingMsg)) return null
     }
     if (isToolCall(item)) {
       // TodoWrite: render as a visual checklist
@@ -4774,8 +4776,6 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
         </div>
       )
     }
-    // assistant — if only thinking and thinking is hidden, skip entirely
-    if (!showThinkingMsg && !msg.content) return null
     return (
       <div key={msg.id || index} className="tl-item">
         <div className="tl-dot dot-assistant" />
@@ -4816,7 +4816,7 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
               </div>
             )
           })()}
-          {msg.content && (
+          {showAssistantMsg && msg.content && (
             <ChatMarkdown text={msg.content} cwd={markdownCwd} />
           )}
           {msg.timestamp > 0 && (
@@ -4983,7 +4983,7 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
               </Fragment>
             },
           )}
-          <AgentLiveOutput live={live} showThinkingMsg={showThinkingMsg} reasoningCwd={markdownCwd} onOutput={followOutput} />
+          <AgentLiveOutput live={live} showAssistantMsg={showAssistantMsg} showThinkingMsg={showThinkingMsg} reasoningCwd={markdownCwd} onOutput={followOutput} />
           {interruptedSummary && !isStreaming && (
             <InterruptedTurnCard
               summary={interruptedSummary}

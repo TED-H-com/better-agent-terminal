@@ -44,7 +44,9 @@
     "unshareNote": "停止分享會刪除這兩個檔案。應用程式的伺服器會繼續執行；如要停止，請到「設定 → 遠端」。",
     "shareTailscale": "沒有啟動或分享任何內容：應用程式的伺服器設定為在 Tailscale 位址上接聽，而不是這台電腦的本機迴路位址。請在「設定 → 遠端」選擇 localhost 或 All interfaces，並在那裡啟動伺服器，然後再次允許分享。",
     "shareNotStarted": "沒有分享任何內容：應用程式的伺服器無法啟動，可能有其他程式正在使用它的連接埠。請在「設定 → 遠端」啟動伺服器，然後再次允許分享。",
-    "sharingUnsupported": "Windows 上尚未開放與這台電腦上的 Connector 共用。"
+    "sharingUnsupported": "Windows 上尚未開放與這台電腦上的 Connector 共用。",
+    "opening": "開啟中…",
+    "controls": "Dashboard 服務設定"
   },
   "updates": {
     "withheld": "這個版本不會自行更新。它不是 Better Agent Terminal 的官方發行版；以官方版覆蓋安裝會移除這個版本新增的功能。請從取得這個版本的地方取得新版。"
@@ -148,5 +150,31 @@
     "argsError": "參數裡有引號沒有結束。",
     "envError": "環境變數的第 {{line}} 行不是 NAME=value，或變數名稱重複了。",
     "saveFailed": "設定沒有儲存：{{error}}"
+  },
+  "pairing": {
+    "offer": "從這台電腦的原版 BAT 補入缺少的配對，只匯入伺服器指紋與遠端設定檔都相符的項目。",
+    "import": "匯入配對",
+    "done": "已匯入 {{total}} 筆配對。",
+    "none": "沒有可匯入的配對，請為此連線個別配對。",
+    "title": "配對 BAT",
+    "label": "權杖或安全連線連結",
+    "connect": "驗證並連線",
+    "failed": "無法配對。請確認權杖、伺服器指紋和遠端設定檔。"
+  },
+  "overview": {
+    "title": "工作區總覽",
+    "local": "本機",
+    "refresh": "更新 Git",
+    "sessions": "工作階段",
+    "running": "執行中",
+    "attention": "待處理",
+    "worktrees": "工作樹",
+    "waiting": "等待回覆",
+    "error": "錯誤",
+    "idle": "閒置",
+    "terminal": "終端機",
+    "empty": "目前沒有符合條件的工作階段。",
+    "changes": "{{total}} 個檔案有變更",
+    "noGit": "無法取得 Git 資訊。"
   }
 }

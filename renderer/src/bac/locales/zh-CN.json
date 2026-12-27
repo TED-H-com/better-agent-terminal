@@ -44,7 +44,9 @@
     "unshareNote": "停止分享会删除这两个文件。应用程序的服务器会继续运行；如需停止，请前往“设置 → 远程”。",
     "shareTailscale": "没有启动或分享任何内容：应用程序的服务器设置为在 Tailscale 地址上监听，而不是这台电脑的本机回环地址。请在“设置 → 远程”选择 localhost 或 All interfaces，并在那里启动服务器，然后再次允许分享。",
     "shareNotStarted": "没有分享任何内容：应用程序的服务器无法启动，可能有其他程序正在使用它的端口。请在“设置 → 远程”启动服务器，然后再次允许分享。",
-    "sharingUnsupported": "Windows 上尚未开放与这台电脑上的 Connector 共享。"
+    "sharingUnsupported": "Windows 上尚未开放与这台电脑上的 Connector 共享。",
+    "opening": "正在打开…",
+    "controls": "Dashboard 服务设置"
   },
   "updates": {
     "withheld": "这个版本不会自动更新。它不是 Better Agent Terminal 的官方发行版。安装官方版并覆盖此版本会移除此版本新增的功能。请从获取此版本的地方获取新版本。"
@@ -148,5 +150,31 @@
     "argsError": "参数里有引号没有结束。",
     "envError": "环境变量的第 {{line}} 行不是 NAME=value，或变量名称重复了。",
     "saveFailed": "设置没有保存：{{error}}"
+  },
+  "pairing": {
+    "offer": "从本机原版 BAT 补齐缺失的配对，仅导入服务器指纹和远程配置均匹配的项目。",
+    "import": "导入配对",
+    "done": "已导入 {{total}} 项配对。",
+    "none": "没有可导入的配对，请单独配对此连接。",
+    "title": "配对 BAT",
+    "label": "令牌或安全连接链接",
+    "connect": "验证并连接",
+    "failed": "配对失败。请确认令牌、服务器指纹和远程配置。"
+  },
+  "overview": {
+    "title": "工作区概览",
+    "local": "本机",
+    "refresh": "刷新 Git",
+    "sessions": "会话",
+    "running": "运行中",
+    "attention": "待处理",
+    "worktrees": "工作树",
+    "waiting": "等待回复",
+    "error": "错误",
+    "idle": "空闲",
+    "terminal": "终端",
+    "empty": "没有符合条件的会话。",
+    "changes": "{{total}} 个文件有改动",
+    "noGit": "无法获取 Git 信息。"
   }
 }

@@ -1,3 +1,6 @@
+// bac-hook: missing-pairing
+import { ImportPairings, Pairing } from './bac/Pairing'
+import { needsPairing, type PairingTarget } from './bac/pairing'
 import { createBackoff, formatError } from './utils/resume-recovery'
 import { host, isTauri } from './host-api'
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react'
@@ -158,6 +161,7 @@ export default function App() {
   // can be scoped to the right host connection.
   const [activeRemoteOrigin, setActiveRemoteOrigin] = useState<string | null>(null)
   const isRemoteConnected = activeProfileIsRemote && remoteClientConnected
+  const [pairing, setPairing] = useState<PairingTarget | null>(null)
   const [profileStartup, setProfileStartup] = useState<ProfileStartupState>({ phase: 'loading' })
   const [appNotification, setAppNotification] = useState<string | null>(null)
   const [profileWindowCloseRequest, setProfileWindowCloseRequest] = useState<ProfileWindowCloseRequest | null>(null)
@@ -620,7 +624,7 @@ export default function App() {
           }
         }
 
-        if (active?.type === 'remote' && active.remoteHost && active.remoteToken && active.remoteFingerprint) {
+        if (active?.type === 'remote' && active.remoteHost && active.remoteToken?.trim() && active.remoteFingerprint) {
           const remoteProfileId = active.remoteProfileId || 'default'
           const sshTarget: string | undefined = (typeof active.sshTarget === 'string' && active.sshTarget.trim()) ? active.sshTarget.trim() : undefined
           const remoteOrigin = `${sshTarget ? `ssh ${sshTarget} → ` : ''}${active.remoteHost}:${active.remotePort || 9876}`
@@ -752,6 +756,7 @@ export default function App() {
           // Fail closed instead of silently degrading to a local profile. Keep
           // the error visible so the user can retry or deliberately close it.
           remoteStartupTarget = active.name
+          if (needsPairing(active)) setPairing(active)
           setActiveProfileName(active.name)
           setActiveProfileIsRemote(true)
           setActiveProfileId(active.id)
@@ -1228,8 +1233,9 @@ export default function App() {
                   : t('app.remoteConnecting')}
             </h2>
             {target && <p className="profile-startup-target">{target}</p>}
-            {failed && <p className="profile-startup-error">{profileStartup.message}</p>}
-            {failed && (
+            {pairing && <Pairing target={pairing} cancel={() => window.close()} connected={() => window.location.reload()} />}
+            {failed && !pairing && <p className="profile-startup-error">{profileStartup.message}</p>}
+            {failed && !pairing && (
               <div className="profile-startup-actions">
                 <button className="profile-startup-button primary" onClick={() => window.location.reload()}>
                   {t('common.retry')}
@@ -1290,6 +1296,7 @@ export default function App() {
   return (
     <div className="app">
       <UpdateBanner />
+      {!activeProfileIsRemote && currentWindowId === 'main' && <ImportPairings startup />}
       <RemoteConnectionBanner
         visible={activeProfileIsRemote && remoteEverConnected && !remoteClientConnected}
         hostName={activeProfileName}

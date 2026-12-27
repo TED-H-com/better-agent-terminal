@@ -119,18 +119,21 @@ export function AgentTurnStatus({ live, inline = false }: { live: LiveProps; inl
   )
 }
 
+// bac-hook: live-message-filter
 interface OutputProps {
+  showAssistantMsg: boolean
   live: LiveProps
   showThinkingMsg: boolean
   reasoningCwd?: string
   onOutput: () => void
 }
 
-export function AgentLiveOutput({ live, showThinkingMsg, reasoningCwd, onOutput }: OutputProps) {
+export function AgentLiveOutput({ live, showAssistantMsg, showThinkingMsg, reasoningCwd, onOutput }: OutputProps) {
   const { t } = useTranslation()
   const { text, thinking, clock } = live
   const [expanded, setExpanded] = useState(false)
-  const streamingText = useSyncExternalStore(text.subscribe, text.getSnapshot)
+  const textSnapshot = useSyncExternalStore(text.subscribe, text.getSnapshot)
+  const streamingText = showAssistantMsg ? textSnapshot : ''
   const hasThinking = useSyncExternalStore(thinking.subscribe, thinking.hasContent)
   const visibleThinking = hasThinking && showThinkingMsg
   const codex = reasoningCwd !== undefined

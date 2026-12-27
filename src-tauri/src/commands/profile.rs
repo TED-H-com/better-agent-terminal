@@ -546,3 +546,16 @@ pub fn profile_activate(app: AppHandle, profile_id: String) {
 pub fn profile_deactivate(app: AppHandle, profile_id: String) {
     let _ = deactivate_profile_id(&HostContext::from_app(app.clone()), &profile_id);
 }
+
+// bac-hook: desktop-pairing
+#[cfg(feature = "desktop")]
+#[tauri::command]
+pub async fn bac_import_pairings(app: AppHandle, apply: bool) -> Result<usize, &'static str> {
+    use tauri::Manager;
+    let base = app.path().data_dir().map_err(|_| "Pairing unavailable")?;
+    let local = crate::app_data::app_data_dir(&app).map_err(|_| "Pairing unavailable")?;
+    crate::async_rt::spawn_blocking(move || bac_pairing::migrate(&base, &local, apply))
+        .await
+        .map_err(|_| "Pairing unavailable")?
+        .map_err(|_| "Pairing unavailable")
+}
