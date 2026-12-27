@@ -554,8 +554,31 @@ pub async fn bac_import_pairings(app: AppHandle, apply: bool) -> Result<usize, &
     use tauri::Manager;
     let base = app.path().data_dir().map_err(|_| "Pairing unavailable")?;
     let local = crate::app_data::app_data_dir(&app).map_err(|_| "Pairing unavailable")?;
-    crate::async_rt::spawn_blocking(move || bac_pairing::migrate(&base, &local, apply))
+    let config = app.path().config_dir().map_err(|_| "Pairing unavailable")?;
+    let count = crate::async_rt::spawn_blocking(move || {
+        bac_pairing::migrate(&base, &config, &local, apply)
+    })
+    .await
+    .map_err(|_| "Pairing unavailable")?
+    .map_err(|_| "Pairing unavailable")?;
+    if apply && count > 0 {
+        emit_profile_changed(&HostContext::from_app(app));
+    }
+    Ok(count)
+}
+
+#[cfg(feature = "desktop")]
+#[tauri::command]
+pub async fn bac_pair_profile(
+    app: AppHandle,
+    expected: ProfileEntry,
+    token: String,
+) -> Result<(), &'static str> {
+    let local = crate::app_data::app_data_dir(&app).map_err(|_| "Pairing unavailable")?;
+    crate::async_rt::spawn_blocking(move || bac_pairing::pair(&local, expected, token))
         .await
         .map_err(|_| "Pairing unavailable")?
-        .map_err(|_| "Pairing unavailable")
+        .map_err(|_| "Pairing unavailable")?;
+    emit_profile_changed(&HostContext::from_app(app));
+    Ok(())
 }

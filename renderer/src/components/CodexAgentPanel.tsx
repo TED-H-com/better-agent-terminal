@@ -4854,7 +4854,7 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
           </div>
         )
       })()}
-      {pinnedMessages.length > 0 && (
+      {showUserMsg && pinnedMessages.length > 0 && (
         <div className="claude-pinned-messages">
           {pinnedMessages.map(msg => (
             <div key={msg.id} className="claude-pinned-item" onClick={() => scrollToUserMsg(msg.id)}>

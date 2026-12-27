@@ -1495,8 +1495,8 @@ export const WorkspaceView = memo(function WorkspaceView({ workspace, terminals,
       )}
 
       {activeTab === 'dashboard' && (
-        <WorkspaceOverview key={JSON.stringify([workspace.id, workspace.folderPath, remoteHostLabel])}
-          workspace={workspace} terminals={terminals} active={isActive} remote={remoteHostLabel}
+        <WorkspaceOverview key={JSON.stringify([workspace.id, workspace.folderPath, remoteHostLabel, remoteEndpointLabel])}
+          workspace={workspace} terminals={terminals} active={isActive} remote={remoteHostLabel} connected={isRemoteConnected}
           onFocus={handleFocus} onGit={() => handleTabChange('git')} />
       )}
 

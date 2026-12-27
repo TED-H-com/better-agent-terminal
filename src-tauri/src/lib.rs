@@ -404,6 +404,7 @@ fn app_builder(headless: bool) -> tauri::Builder<tauri::Wry> {
             profile_cmd::profile_list_local,
             // bac-hook: register-pairing
             profile_cmd::bac_import_pairings,
+            profile_cmd::bac_pair_profile,
             profile_cmd::profile_get,
             profile_cmd::profile_get_active_ids,
             profile_cmd::profile_create,

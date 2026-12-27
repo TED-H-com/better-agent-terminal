@@ -110,7 +110,7 @@ function localDashboard(op) {
   if (op === 'choose') Object.assign(dashboard, {
     runtime: 'ready', program: join(scratch, 'batc'), version: '0.2.21',
   })
-  if (op === 'open' && !dashboard.window) {
+  if (op === 'open' && dashboard.runtime === 'ready' && !dashboard.window) {
     handoffs++
     dashboard.central = 'running'
     dashboard.window = true
@@ -150,8 +150,6 @@ async function app(cmd, args) {
     }
     case 'remote_connect': case 'remote_attach_profile': return {}
     case 'bac_dashboard': return localDashboard(args.op)
-    case 'app_get_window_index': return 1
-    case 'profile_list': return { profiles: [{ id: 'p-test', type: 'local', name: 'Default' }], activeProfileIds: ['p-test'] }
     case 'workspace_load': return saved.workspace
     case 'workspace_save': saved.workspace = args.data; return true
     case 'settings_load': return JSON.stringify({ language })
@@ -584,20 +582,20 @@ await step('the sidebar offers a local central and asks for a runtime', async ()
   expect(await shows(local.local), 'the central is on this computer')
   expect(await control(local.open).isDisabled(), 'opening needs a runtime')
   await shot('dashboard-unset')
-  actions('status')
+  actions('open')
   await control(local.choose).click()
   await until(() => shows(dashboard.program), 'the saved program is visible')
   expect((await controls.innerText()).includes('0.2.21'), 'the version is visible')
-  actions('status', 'choose')
+  actions('open', 'choose')
 })
 
 await step('opening twice asks the desktop twice and the launcher once', async () => {
   await control(local.open).click()
   await until(() => shows(local.running), 'the central is running')
-  actions('status', 'choose', 'open')
+  actions('open', 'choose', 'open')
   await control(local.focus).click()
   await drawn()
-  actions('status', 'choose', 'open', 'open')
+  actions('open', 'choose', 'open', 'open')
   expect(handoffs === 1 && await control(local.focus).isVisible(), 'the same Dashboard window stays open')
   await shot('dashboard')
 })
@@ -607,12 +605,12 @@ await step('cancelling leaves the central alone and one confirmed stop can be re
   expect(await shows(local.warning), 'the shared central warning is visible')
   await control(local.cancel).click()
   await drawn()
-  actions('status', 'choose', 'open', 'open')
+  actions('open', 'choose', 'open', 'open')
   await control(local.stop).click()
-  actions('status', 'choose', 'open', 'open')
+  actions('open', 'choose', 'open', 'open')
   await control(local.confirm).click()
   await until(() => shows(local.refused), 'the refusal is shown')
-  actions('status', 'choose', 'open', 'open', 'stop')
+  actions('open', 'choose', 'open', 'open', 'stop')
   expect(await control(local.focus).isVisible(), 'the window remains available')
   await shot('dashboard-refused')
 })
@@ -630,7 +628,7 @@ await step('refused runtime picks leave the running central and its controls ava
     await shot('dashboard-' + notice)
   }
   pickNotice = null
-  actions('status', 'choose', 'open', 'open', 'stop', 'choose', 'choose')
+  actions('open', 'choose', 'open', 'open', 'stop', 'choose', 'choose')
 })
 
 await step('the Dashboard directs the user to batc when the saved program is unavailable', async () => {
@@ -641,6 +639,19 @@ await step('the Dashboard directs the user to batc when the saved program is una
     expect(/\bbatc\b(?!-)/.test(text), 'the program to choose is batc')
   }
   await shot('dashboard-invalid')
+  await control(local.close).click()
+})
+
+await step('a ready Dashboard opens in one request and the controls can still check status', async () => {
+  Object.assign(dashboard, { runtime: 'ready', version: '0.2.23', central: 'running', window: false })
+  const start = of('bac_dashboard').length
+  await page.locator('.bac-dashboard-button').click()
+  await until(() => of('bac_dashboard').length === start + 1, 'one direct native request')
+  await drawn()
+  expect(!await controls.isVisible(), 'no extra settings step')
+  await page.locator('.bac-dashboard-settings').click()
+  await until(() => shows(local.running), 'settings can still check Central')
+  expect(same(of('bac_dashboard').slice(start).map(row => row.args.op), ['open', 'status']), 'open before status')
   await control(local.close).click()
 })
 
@@ -737,6 +748,29 @@ await step('after that the terminal of the agent starts and answers', async () =
   expect(grokEntries().some((entry) => entry.frame?.method === 'session/prompt'), 'the program set in the settings got the prompt')
   expect((await panel.locator('.claude-statusline').innerText()).includes('Grok'), 'the status line names the agent')
   await shot('second-agent')
+})
+
+await step('the project dashboard switches cached sessions without mixing filters or reading history', async () => {
+  const filters = page.locator('.msg-filter-bar:visible .msg-filter-btn')
+  const reads = () => of('claude_get_session_state', 'claude_start_session').length
+  const before = reads()
+  const dashboardRequests = of('bac_dashboard').length
+  await filters.nth(1).click()
+  expect(await filters.nth(3).getAttribute('aria-pressed') === 'true', 'thinking stays enabled')
+  const tab = page.locator('.workspace-tab-btn', { hasText: texts.dashboard.title })
+  await tab.click()
+  const entries = page.locator('.bac-session-row:visible')
+  await until(async () => (await entries.count()) === 2, 'only the current workspace appears')
+  await shot('workspace-overview')
+  await entries.filter({ hasText: 'Antigravity' }).first().click()
+  await until(async () => await filters.nth(1).getAttribute('aria-pressed') === 'true', 'other session uses its own filters')
+  await tab.click()
+  await entries.filter({ hasText: 'Grok' }).first().click()
+  await until(async () => await filters.nth(1).getAttribute('aria-pressed') === 'false', 'the prior filter was retained')
+  await filters.nth(1).click()
+  await answered('Hello from the other agent')
+  expect(reads() === before, 'switching requires no full state read or new agent')
+  expect(of('bac_dashboard').length === dashboardRequests, 'no fleet-wide operation')
 })
 
 await step('closing a terminal ends its session', async () => {

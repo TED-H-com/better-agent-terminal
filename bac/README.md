@@ -12,9 +12,21 @@
 
 **Merges:** put features in our own modules, crates and i18n namespace. Keep changes in upstream files small and explained. Never reformat, rename, reorder, clean up or fix unrelated upstream code, hand-edit locks, or reshape existing IPC contracts.
 
+## Workspace and host controls
+
+- **Dashboard** beside **GitHub** shows only the selected workspace. Filter its sessions by activity, pending actions or worktrees, jump to a session, or open Git from the current branch and recent commits. This view reads BAT data and does not scan the fleet or start Central.
+- Recently visited session panels stay mounted within a workspace. Each terminal remembers its own **You**, **Message**, **Tool** and **Thinking** filters while that workspace is mounted. Up to eight idle panels are cached alongside active sessions, prompts and terminals.
+- Open **Agent accounts** in the upper right to check Claude, Codex, Antigravity and Grok on the selected host. Choose **Sign in** to start the provider flow. For Antigravity, open the Google page and return its code to this dialog. For Grok, enter the displayed device code on the provider page. Cancelling stops the pending login. Upgrade both ends for remote ACP sign-in and mode changes.
+- Use the same-device import on first launch or in Profiles. If there are no remote profiles, it creates inactive aliases for pairings from the original BAT. For existing profiles it fills missing tokens only for unambiguous matches by TLS fingerprint and remote profile. Existing credentials and the original BAT store are preserved. For an unmatched profile, select it and enter its token or matching WSS connection URL in the masked pairing dialog. The saved destination and fingerprint are retained.
+
+- 左下角 **Dashboard** 直接開啟全機隊總覽，旁邊的齒輪可管理中央服務。**GitHub** 右側的 **Dashboard** 只讀取目前工作區的工作階段、待處理項目、工作樹與 Git 資訊，點選項目可直接切回對應畫面。
+- 同一工作區會保留最近使用的工作階段。每個終端機各自記住 You、Message、Tool、Thinking 的顯示設定。最多快取八個閒置面板，執行中與等待回覆的工作階段另外保留。
+- 右上角的帳號區會查詢目標主機上的 Claude、Codex、Antigravity 與 Grok。點選登入，再依畫面指示完成授權。Antigravity 使用 Google 授權碼，Grok 使用裝置碼。遠端 ACP 登入及權限切換需要桌面和主機兩端一起升級。
+- 首次啟動或在設定檔面板可一鍵補齊原版 BAT 同機配對資料。未設定任何遠端主機時會一併加入設定檔，並維持離線。已有遠端主機時只填入 TLS 指紋和遠端設定檔能唯一對應的缺漏項目，保留原版資料和既有憑證。仍缺憑證時，點選該主機即可在遮蔽輸入框貼上 token 或指紋相符的 WSS 連線網址。
+
 ## Dashboard window
 
-Open **Dashboard** in the sidebar, then **Choose…** and select a trusted Connector program. Prefer `batc` from the Connector package or installer. The installer keeps `~/.local/bin/batc` pointing to the current version, so the saved path survives updates. The app passes the `managed-runtime` subcommand itself. It can also run `batc-managed-runtime` directly from the data directory where Connector Desktop unpacks it. That path can change when Connector Desktop updates. On Windows both names require `.exe` and ignore ASCII case.
+Open **Dashboard** on the lower left for the fleet. One click opens or focuses the window. While it opens, further clicks are disabled. Use the gear beside it for service controls and **Choose…** to select a trusted Connector program. Prefer `batc` from the Connector package or installer. The installer keeps `~/.local/bin/batc` pointing to the current version, so the saved path survives updates. The app passes the `managed-runtime` subcommand itself. It can also run `batc-managed-runtime` directly from the data directory where Connector Desktop unpacks it. That path can change when Connector Desktop updates. On Windows both names require `.exe` and ignore ASCII case.
 
 Choosing runs the program to check its protocol and support for the embedded Dashboard. The app saves only the chosen program path in `<application data>/bac/dashboard.json`. Use **Check again** to inspect the current choice and any stop record without starting a service. No stop record alone can prove that the central is running.
 

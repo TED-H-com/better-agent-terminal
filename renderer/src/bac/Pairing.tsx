@@ -41,7 +41,7 @@ export function ImportPairings({ startup = false, onImported }: {
   }
   return <section className={'bac-import' + (startup ? ' bac-import-offer' : '')}>
     <span role="status">{result === null ? t('pairing.offer') : result > 0
-      ? t('pairing.done', { total: result }) : t('pairing.none')}</span>
+      ? t('pairing.done', { total: result }) : t(result < 0 ? 'pairing.unavailable' : 'pairing.none')}</span>
     {result === null && <button type="button" className="dialog-btn confirm" disabled={waiting}
       onClick={() => void submit()}>{t('pairing.import')}</button>}
     <button type="button" className="dialog-btn secondary" disabled={waiting} onClick={hide}>
@@ -70,6 +70,15 @@ export function Pairing({ target, cancel, connected }: {
     const list = await host.profile.listLocal()
     return list.profiles.find(p => sameTarget(target, p))
   }
+  async function recheck() {
+    if (busy) return
+    setBusy(true)
+    try {
+      const profile = await current()
+      if (profile && !needsPairing(profile)) connected()
+      else setFailed(true)
+    } catch { setFailed(true) } finally { setBusy(false) }
+  }
   async function pair() {
     if (busy || !input.current) return
     const pin = target.remoteFingerprint!
@@ -80,15 +89,15 @@ export function Pairing({ target, cancel, connected }: {
     setBusy(true)
     try {
       const profile = await current()
-      if (!profile || !needsPairing(profile)) throw new Error()
+      if (!profile) throw new Error()
+      if (!needsPairing(profile)) return connected()
       const route = target.sshTarget
         ? await host.remoteTunnel.ensure({ profileId: target.id })
         : { ready: true, host: target.remoteHost!, port: target.remotePort || 9876 }
       if (!route.ready) throw new Error()
       const reply = await host.remote.listProfiles(route.host, route.port, token, pin)
       if ('error' in reply || !reply.profiles.some(p => p.id === (target.remoteProfileId || 'default'))) throw new Error()
-      const same = await current()
-      if (!same || !needsPairing(same) || !await host.profile.update(target.id, { remoteToken: token })) throw new Error()
+      await invoke('bac_pair_profile', { expected: profile, token })
       const saved = await current()
       if (!saved || needsPairing(saved)) throw new Error()
       connected()
@@ -108,6 +117,7 @@ export function Pairing({ target, cancel, connected }: {
       {failed && <p role="alert">{t('pairing.failed')}</p>}
       <div className="dialog-actions">
         <button type="button" className="dialog-btn cancel" disabled={busy} onClick={cancel}>{t('dashboard.cancel')}</button>
+        <button type="button" className="dialog-btn secondary" disabled={busy} onClick={() => void recheck()}>{t('pairing.recheck')}</button>
         <button type="submit" className="dialog-btn confirm" disabled={busy}>{t('pairing.connect')}</button>
       </div>
     </form>

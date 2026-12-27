@@ -17,11 +17,12 @@ interface Summary {
   commits: { hash: string; message: string }[]
 }
 
-export function WorkspaceOverview({ workspace, terminals, active, remote, onFocus, onGit }: {
+export function WorkspaceOverview({ workspace, terminals, active, remote, connected, onFocus, onGit }: {
   workspace: Workspace
   terminals: TerminalInstance[]
   active: boolean
   remote?: string
+  connected: boolean
   onFocus(id: string): void
   onGit(): void
 }) {
@@ -32,7 +33,14 @@ export function WorkspaceOverview({ workspace, terminals, active, remote, onFocu
   const [revision, setRevision] = useState(0)
   const [loading, setLoading] = useState(false)
   const path = workspace.folderPath
+  // A disconnected remote window must never query the desktop's matching path.
+  const offline = remote !== undefined && !connected
   useEffect(() => {
+    if (offline) {
+      setGit(null)
+      setLoading(false)
+      return
+    }
     if (!active) return
     let cancelled = false
     setLoading(true)
@@ -44,7 +52,7 @@ export function WorkspaceOverview({ workspace, terminals, active, remote, onFocu
       }).catch(() => { if (!cancelled) setGit(null) })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [active, revision, path])
+  }, [active, revision, path, offline])
   const visible = rows.filter(row => filter === 'all' || (filter === 'attention'
     ? row.hasPendingAction || row.runtimeError
     : filter === 'running' ? sessionState(row) === 'running' : row.worktreePath))
@@ -54,7 +62,7 @@ export function WorkspaceOverview({ workspace, terminals, active, remote, onFocu
         <h2>{workspace.alias || workspace.name}</h2>
         <code>{path}</code>
       </div>
-      <button type="button" disabled={loading} onClick={() => setRevision(n => n + 1)}>{t('overview.refresh')}</button>
+      <button type="button" disabled={offline || loading} onClick={() => setRevision(n => n + 1)}>{t('overview.refresh')}</button>
     </header>
     <div className="bac-project-counts">
       {([
@@ -85,7 +93,7 @@ export function WorkspaceOverview({ workspace, terminals, active, remote, onFocu
       </section>
       <section aria-busy={loading}>
         <h3>Git</h3>
-        {git ? <>
+        {offline ? <p>{t('accounts.offline')}</p> : git ? <>
           <button type="button" className="bac-git-link" onClick={onGit}>
             <strong>{git.branch}</strong><small>{t('overview.changes', { total: git.changes })} ↗</small>
           </button>

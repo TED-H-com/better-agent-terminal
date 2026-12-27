@@ -1,4 +1,4 @@
-// bac-hook: independent-message-filters
+// bac-hook: claude-message-filters
 import { assistantVisible } from '../bac/panel-cache'
 import { createBackoff, formatError, isOversizedResponse, isRemoteHistoryGap } from '../utils/resume-recovery'
 import { persistTranscriptArchive, readArchivePage, releaseArchivedSnapshots, resolveTranscriptPrompt, transcriptArchivePrefix, type ArchivePage } from '../utils/transcript-window'
@@ -5378,7 +5378,7 @@ const ClaudeAgentPanelContent = memo(function ClaudeAgentPanelContent({ sessionI
           </div>
         )
       })()}
-      {pinnedMessages.length > 0 && (
+      {showUserMsg && pinnedMessages.length > 0 && (
         <div className="claude-pinned-messages">
           {pinnedMessages.map(msg => (
             <div key={msg.id} className="claude-pinned-item" onClick={() => scrollToUserMsg(msg.id)}>

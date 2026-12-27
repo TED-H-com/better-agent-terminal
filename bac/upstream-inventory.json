@@ -174,6 +174,21 @@
       "digest": null
     },
     {
+      "path": "renderer/src/App.tsx",
+      "kind": "hook",
+      "feature": "pairing and permission scope",
+      "reason": "Offer local pairing on first launch and bind new agent settings to the active profile.",
+      "plan": "drop-when-upstream-has-it",
+      "planReason": "Remove this integration once the upstream client offers the same behavior and regression coverage.",
+      "hooks": [
+        "missing-pairing",
+        "acp-permission-scope"
+      ],
+      "added": 17,
+      "removed": 3,
+      "digest": "f094303aff5d79c0cd6f229eae621d5ea71f3cbe57b29bc5588c9f5a32b17600"
+    },
+    {
       "path": "renderer/src/components/AboutPanel.tsx",
       "kind": "hook",
       "feature": "desktop update policy",
@@ -186,6 +201,34 @@
       "hooks": [
         "about-updates"
       ]
+    },
+    {
+      "path": "renderer/src/components/AgentLiveOutput.tsx",
+      "kind": "hook",
+      "feature": "message visibility",
+      "reason": "Apply text visibility independently from streaming thoughts.",
+      "plan": "drop-when-upstream-has-it",
+      "planReason": "Remove this integration once the upstream client offers the same behavior and regression coverage.",
+      "hooks": [
+        "live-message-filter"
+      ],
+      "added": 5,
+      "removed": 2,
+      "digest": "0846f6ee7bb6cd29c8be6cbb6c6fb4311b0d3432700132f7c3d1aa533ed8a11d"
+    },
+    {
+      "path": "renderer/src/components/ClaudeAgentPanel.tsx",
+      "kind": "hook",
+      "feature": "Claude message visibility",
+      "reason": "Keep the selected part of a mixed response visible.",
+      "plan": "drop-when-upstream-has-it",
+      "planReason": "Remove this integration once the upstream client offers the same behavior and regression coverage.",
+      "hooks": [
+        "claude-message-filters"
+      ],
+      "added": 6,
+      "removed": 6,
+      "digest": "d0b228a5086aad28d0e4bef79c284bca3acdaf09402e800cbfaed4dd206b52e7"
     },
     {
       "path": "renderer/src/components/ClaudeChannelAgentPanel.tsx",
@@ -204,32 +247,48 @@
     {
       "path": "renderer/src/components/CodexAgentPanel.tsx",
       "kind": "legacy-patch",
-      "feature": "archive paging and Codex resume transport",
-      "reason": "Panel owns the rollout before cursor, older-history loading and resume return handling for hosts that do not advertise their own scrollback; the button is hidden once a host supplies its history key. Initialize the agent panel without a bypass.",
+      "feature": "archive paging and Codex resume transport, Codex message visibility",
+      "reason": "Panel owns the rollout before cursor, older-history loading and resume return handling for hosts that do not advertise their own scrollback; the button is hidden once a host supplies its history key. Initialize the agent panel without a bypass. Keep the selected part of a mixed response visible.",
       "plan": "drop-when-upstream-has-it",
       "planReason": "Upstream v3.2.22 pages earlier rows from the host-owned index only for remote and headless clients; a desktop window on this computer receives the original claude:history payload, which here carries only the newest bounded page, so this cursor is its only way to older rows. The host now feeds the whole rollout into that index; remove this delta once upstream offers the index's history key to desktop windows too.",
-      "added": 31,
-      "removed": 3,
-      "digest": "fb6e3ac835175be81580fab495b2e4e7a431455c6ceb03025443ca6d86c867be",
+      "added": 37,
+      "removed": 9,
+      "digest": "8d65d6d5ef62a078b9d75d6189b471cecd7385a041a0c43a4630e60e28301f44",
       "hooks": [
+        "independent-message-filters",
         "codex-initial-permission"
       ]
     },
     {
       "path": "renderer/src/components/MainPanel.tsx",
       "kind": "hook",
-      "feature": "Antigravity and Grok agents",
-      "reason": "Marked lines load the panel of these agents, mark their terminals and give them an arm of their own before the panel of the agents the app runs itself; one existing line now also counts them among the terminals that have no shell.",
+      "feature": "Antigravity and Grok agents, session filters",
+      "reason": "Marked lines load the panel of these agents, mark their terminals and give them an arm of their own before the panel of the agents the app runs itself; one existing line now also counts them among the terminals that have no shell. Use the workspace cache to isolate the four presentation toggles per terminal.",
       "plan": "keep",
       "planReason": "Retain the four sites; the panel and everything it shows stay in renderer/src/bac/.",
-      "added": 19,
-      "removed": 1,
-      "digest": "f70c0b1262d34a55fc710ee3561bd11fef4af15909407be102486be2f31d4500",
+      "added": 35,
+      "removed": 10,
+      "digest": "98dbe0810c3a511c26b450733218bd05ff488a739bf7d152950fca309b719ea5",
       "hooks": [
         "agent-panel-load",
+        "panel-filters",
         "agent-panel-kind",
         "agent-panel"
       ]
+    },
+    {
+      "path": "renderer/src/components/ProfilePanel.tsx",
+      "kind": "hook",
+      "feature": "pairing",
+      "reason": "Offer a local import or a pinned pairing dialog for missing remote credentials.",
+      "plan": "drop-when-upstream-has-it",
+      "planReason": "Remove this integration once the upstream client offers the same behavior and regression coverage.",
+      "hooks": [
+        "profile-pairing"
+      ],
+      "added": 11,
+      "removed": 0,
+      "digest": "eac9aad24713df49f1eca249142ab51f8c1a578f0ecba3886ca6488830844967"
     },
     {
       "path": "renderer/src/components/SettingsPanel.tsx",
@@ -264,19 +323,35 @@
     {
       "path": "renderer/src/components/WorkspaceView.tsx",
       "kind": "hook",
-      "feature": "Antigravity and Grok agents",
-      "reason": "Marked lines keep a terminal of these agents from getting a shell, add the presets a host offers to the session types it supports, end the session when the terminal is closed and hand a restart to the panel.",
+      "feature": "Antigravity and Grok agents, workspace Dashboard and accounts",
+      "reason": "Marked lines keep a terminal of these agents from getting a shell, add the presets a host offers to the session types it supports, end the session when the terminal is closed and hand a restart to the panel. Expose a workspace-scoped tab, a host account dialog and a separate cache for inactive agents.",
       "plan": "keep",
       "planReason": "Retain the four calls; what they do is in renderer/src/bac/agents.ts and is tested there.",
-      "added": 10,
-      "removed": 0,
-      "digest": "4ad0c5792ba0be973f8adf3e23793002a248471bf84f87bd89fd76ad56c20813",
+      "added": 48,
+      "removed": 19,
+      "digest": "4a141a58d6d931b9b19304c6e38c03bce421f3b2497435cbba2b95bb02ff94d7",
       "hooks": [
+        "session-cache",
+        "project-dashboard",
         "agent-no-pty",
         "agent-offered-presets",
         "agent-close",
         "agent-restart"
       ]
+    },
+    {
+      "path": "renderer/src/components/messageSkip.tsx",
+      "kind": "hook",
+      "feature": "message visibility",
+      "reason": "Classify filtered groups using the same text and thinking rules as the timeline.",
+      "plan": "drop-when-upstream-has-it",
+      "planReason": "Remove this integration once the upstream client offers the same behavior and regression coverage.",
+      "hooks": [
+        "hidden-message-filter"
+      ],
+      "added": 4,
+      "removed": 10,
+      "digest": "dd06f4d54fed1cab389ef11bf4c58a2959a94eb2f642e5b03227c3cfb541625b"
     },
     {
       "path": "renderer/src/stores/settings-store.ts",
@@ -291,6 +366,20 @@
       "added": 2,
       "removed": 1,
       "digest": "0c9af3e758a80a090ae98a8d5e88d042311c142fb2aa6d403a27c40eb4e1298c"
+    },
+    {
+      "path": "renderer/src/stores/workspace-store.ts",
+      "kind": "hook",
+      "feature": "ACP permissions",
+      "reason": "Apply a profile-specific agent preference only to newly created terminals.",
+      "plan": "drop-when-upstream-has-it",
+      "planReason": "Remove this integration once the upstream client offers the same behavior and regression coverage.",
+      "hooks": [
+        "acp-permission-default"
+      ],
+      "added": 3,
+      "removed": 0,
+      "digest": "d31154aca53d2e9ad8d03bd442d351c470844d9c93479da66e40ded95ef66c22"
     },
     {
       "path": "renderer/src/types/agent-presets.ts",
@@ -376,16 +465,17 @@
     {
       "path": "src-tauri/crates/bat-app-storage/src/profile.rs",
       "kind": "hook",
-      "feature": "read-only workspace contracts",
-      "reason": "The marked hooks expose catalog reading without credential hydration and the existing snapshot migration so bounded reads parse the file only once.",
+      "feature": "read-only workspace contracts, local migration",
+      "reason": "The marked hooks expose catalog reading without credential hydration and the existing snapshot migration so bounded reads parse the file only once. Keep the migration inside the native profile store.",
       "plan": "keep",
       "planReason": "Retain the smallest storage access and visibility hooks while read-only BAC operations use upstream formats.",
-      "added": 9,
+      "added": 13,
       "removed": 2,
-      "digest": "ffc993227330f7b29f6735d7c8693e6ea1491c0bfa1d60fd8bbddcb1365b3206",
+      "digest": "d81e066be6be9c244db1aa64a82a2d409e115d6188fbeca32e67230c8b7010a0",
       "hooks": [
         "catalog-without-hydration",
-        "snapshot-migrate-visibility"
+        "snapshot-migrate-visibility",
+        "same-device-pairing"
       ]
     },
     {
@@ -482,13 +572,13 @@
     {
       "path": "src-tauri/src/commands/claude.rs",
       "kind": "legacy-patch",
-      "feature": "PM producer and archive transport",
-      "reason": "Existing router inserts PM fallback guards and switches archive/listing reads to bounded helpers.",
+      "feature": "PM producer and archive transport, account status",
+      "reason": "Existing router inserts PM fallback guards and switches archive/listing reads to bounded helpers. Recognize an explicit signed-out answer even when the provider CLI exits with a status of one.",
       "plan": "move-to-extension",
       "planReason": "Extract fork routing adapters and keep only bounded-read calls and explicit session-owner dispatch hooks.",
-      "added": 36,
-      "removed": 16,
-      "digest": "40a68812cfdcffdc1405a2358a5e0fdf92354aeec460e2c6df355b1a22261ef3"
+      "added": 56,
+      "removed": 19,
+      "digest": "74e72fc5336c765c9226ef86c39c444391c301664fe992390f077ac7984a3313"
     },
     {
       "path": "src-tauri/src/commands/notification.rs",
@@ -507,17 +597,18 @@
     {
       "path": "src-tauri/src/commands/profile.rs",
       "kind": "hook",
-      "feature": "workspace terminal append",
-      "reason": "The profile adapter shares the native store. An optional desktop-only Fleet catalog feeds the same profile list and tunnel pool.",
+      "feature": "workspace terminal append, local migration",
+      "reason": "The profile adapter shares the native store. An optional desktop-only Fleet catalog feeds the same profile list and tunnel pool. Derive the source and destination from local desktop paths.",
       "plan": "keep",
       "planReason": "Retain minimal profile module registration while the implementation remains in the BAC adapter.",
-      "added": 13,
+      "added": 49,
       "removed": 1,
-      "digest": "36d545449c048192ec5fa4a005c007dc48464311316169d68fa72db8aa5842ef",
+      "digest": "a6fb914de25b342c33909fe6dd67e38a6595d2833f455dea8a33f790bd3387c2",
       "hooks": [
         "profile-adapter",
         "fleet-catalog",
-        "fleet-list"
+        "fleet-list",
+        "desktop-pairing"
       ]
     },
     {
@@ -550,23 +641,24 @@
     {
       "path": "src-tauri/src/lib.rs",
       "kind": "hook",
-      "feature": "error log, archive paging, desktop update policy, Antigravity and Grok agents, local Dashboard, connection sharing with the Connector on this computer",
-      "reason": "Three crate-root/startup lines register transcript_file, install the logger and record startup failures. Two marked sites declare the module of the app's own command for the agents that run in their own programs and register that command. The update policy module also gates plugin registration to prevent direct webview checks and installs. The Dashboard module is shared by desktop and display-free tests. The GUI builder owns window events, state and the only generated handler, so it installs the Dashboard listener, command and caller guard. One marked line declares the module that shares the server's connection with the Connector on this computer; the server and the Dashboard both call it, so it is declared at the crate root without a feature gate.",
+      "feature": "error log, archive paging, desktop update policy, Antigravity and Grok agents, local Dashboard, connection sharing with the Connector on this computer, local migration",
+      "reason": "Three crate-root/startup lines register transcript_file, install the logger and record startup failures. Two marked sites declare the module of the app's own command for the agents that run in their own programs and register that command. The update policy module also gates plugin registration to prevent direct webview checks and installs. The Dashboard module is shared by desktop and display-free tests. The GUI builder owns window events, state and the only generated handler, so it installs the Dashboard listener, command and caller guard. One marked line declares the module that shares the server's connection with the Connector on this computer; the server and the Dashboard both call it, so it is declared at the crate root without a feature gate. Register the desktop-only pairing command.",
       "plan": "keep",
       "planReason": "Keep registration here and the command and policy in src-tauri/src/bac/. Add bac-hook markers to the three older lines in a later reviewed change.",
-      "added": 29,
+      "added": 32,
       "removed": 3,
-      "digest": "edbb377111d8de951730e5c9a9306dc9475a9c1088f4d2aeafb872ceca55d493",
+      "digest": "ed6f10d293826a92910f139be092565001701831454b1707128c469d9ad32f8d",
       "hooks": [
         "agent-command",
-        "agent-command-handler",
         "update-policy",
-        "update-plugin",
         "dashboard-module",
+        "local-host-module",
         "dashboard-lifecycle",
+        "update-plugin",
         "dashboard-guard",
-        "dashboard-command",
-        "local-host-module"
+        "register-pairing",
+        "agent-command-handler",
+        "dashboard-command"
       ]
     },
     {
@@ -762,6 +854,10 @@
       "feature": "opt-in host contracts"
     },
     {
+      "path": "src-tauri/crates/bat-app-storage/src/bac_pairing.rs",
+      "feature": "same-device pairing migration"
+    },
+    {
       "path": "src-tauri/crates/bat-error-log/",
       "feature": "error log"
     },
@@ -786,16 +882,16 @@
       "feature": "desktop update policy, Antigravity and Grok agents"
     },
     {
-      "path": "src-tauri/src/bac/fleet_profiles.rs",
-      "feature": "desktop fleet"
-    },
-    {
       "path": "src-tauri/src/bac/commands_profile.rs",
       "feature": "workspace terminal append"
     },
     {
       "path": "src-tauri/src/bac/dashboard/",
       "feature": "local Dashboard and central controls"
+    },
+    {
+      "path": "src-tauri/src/bac/fleet_profiles.rs",
+      "feature": "desktop fleet"
     },
     {
       "path": "src-tauri/src/bac/local_host.rs",

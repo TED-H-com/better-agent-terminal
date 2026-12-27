@@ -105,11 +105,11 @@
     "apply": "Apply",
     "applyWaiting": "Apply to pending requests",
     "cancel": "Cancel",
-    "askHint": "Ask for each permission the agent requests.",
+    "askHint": "Ask for each permission the agent requests. BAT can only answer requests the agent sends through ACP. The agent may act on its own saved permissions.",
     "editsHint": "Auto-approve reads, searches and edits. Ask before running commands and other actions.",
     "denyHint": "Refuse permission requests when the agent offers a one-time refusal.",
     "allHint": "Auto-approve all one-time permission requests, including commands. Use only in trusted projects.",
-    "scopeHint": "This device remembers the choice for new terminals and worktrees in this profile. Existing sessions keep their own mode. BAT asks before granting permanent permission.",
+    "scopeHint": "This device remembers the choice for new terminals and worktrees in this profile. Existing sessions keep their own mode. BAT asks before granting permanent permission. BAT can only answer requests the agent sends through ACP. The agent may act on its own saved permissions.",
     "saveFailed": "Cannot save a default for this profile. Check the active profile and local storage.",
     "refused": "The host did not accept the change. Check the connection and try again."
   },
@@ -165,7 +165,9 @@
     "saveFailed": "The settings were not saved: {{error}}"
   },
   "pairing": {
-    "offer": "Import missing pairings from the original BAT on this computer. Only matching server fingerprints and profiles are used.",
+    "offer": "Import missing pairings from the original BAT on this computer. An empty remote list also imports inactive profiles. Existing profiles must match the fingerprint and remote profile.",
+    "recheck": "Check again",
+    "unavailable": "Could not read or save the local pairing data. Check the original BAT and Suite storage.",
     "import": "Import pairings",
     "done": "Pairings imported · {{total}}",
     "none": "No matching pairings could be imported. Pair this connection individually.",
