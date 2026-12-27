@@ -94,11 +94,24 @@
     "failed": "答覆沒有被接受：{{error}}"
   },
   "mode": {
-    "title": "{{name}} 不必詢問就能做的事：{{mode}}。點一下可切換。",
-    "default": "先詢問",
-    "acceptEdits": "接受編輯",
-    "bypassPermissions": "全部允許",
-    "dontAsk": "全部拒絕"
+    "title": "{{name}} 目前使用「{{mode}}」。",
+    "default": "逐次詢問",
+    "acceptEdits": "自動允許編輯",
+    "dontAsk": "拒絕請求",
+    "bypassPermissions": "全部自動允許",
+    "label": "BAT 權限",
+    "defaultForProfile": "此設定檔的新終端機",
+    "save": "儲存預設值",
+    "apply": "套用",
+    "applyWaiting": "套用至待處理請求",
+    "cancel": "取消",
+    "askHint": "每次代理程式要求權限時都先詢問。",
+    "editsHint": "自動允許讀取、搜尋和編輯。執行指令及其他操作前仍會詢問。",
+    "denyHint": "代理程式提供單次拒絕選項時，自動拒絕權限請求。",
+    "allHint": "自動允許所有單次權限請求，包含執行指令。請只在信任的專案使用。",
+    "scopeHint": "這部裝置會將選擇套用至此設定檔的新終端機與工作樹。既有工作階段保留原有模式。永久授權仍需手動確認。",
+    "saveFailed": "無法儲存預設值，請檢查目前的設定檔與本機儲存空間。",
+    "refused": "主機未接受變更，請檢查連線後再試。"
   },
   "controls": {
     "failed": "{{name}} 沒有接受這項變更：{{error}}"

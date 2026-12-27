@@ -89,11 +89,19 @@ The tests in `bac/tests/sidecar/` run the sidecar's runtime for the agents that 
 
 New profiles use ordinary permission prompts. Codex starts in `workspace-write` with `on-request`. A remembered mode still applies, including an explicit bypass. Check existing profiles before handing over work.
 
+In Antigravity and Grok terminals, choose **BAT permissions** and **Apply**. **Ask** shows every ACP permission request. **Auto-accept edits** allows reads, searches and edits. **Refuse requests** declines requests that offer a one-time refusal. **All permissions allowed** automatically approves one-time requests, including commands. Use it only in trusted projects. Applying a mode while requests are waiting also acts on eligible pending requests. BAT leaves permanent choices to you. An agent's own mode and any rules it has already saved remain separate.
+
+Under **Settings → Agent**, save a default for each agent. It applies on this device to new terminals and worktrees in the selected profile. Remote defaults are bound to the selected connection and host profile. Existing terminals retain their own choices. Changes require confirmation from the session host before the terminal saves them.
+
 On Linux with a systemd user manager, its D-Bus socket, cgroup v2 and the systemd command-line tools, each interactive Codex session uses its own transient scope. Abort and close wait for that scope to empty. Aborting a turn keeps its conversation available to resume. This guarantee covers processes in that scope. It cannot undo writes made before cancellation or stop work delegated outside the scope. Other environments retain the host's normal interrupt behavior. Check the target files before retrying. These controls do not change PM ownership or recovery.
 
 A hard Claude abort emits one terminal for the running send. A denied ACP tool request followed by an empty end of turn is reported as `interrupted`. When the agent replies, check individual tool outcomes before treating the requested changes as complete.
 
 新設定預設要求正常授權。Codex 預設使用 `workspace-write` 與 `on-request`，既有設定仍會保留。使用舊設定前，請檢查是否曾選擇略過授權。
+
+在 Antigravity 或 Grok 終端機的「BAT 權限」中選擇模式，再按「套用」。「逐次詢問」會顯示每個 ACP 權限請求。「自動允許編輯」允許讀取、搜尋與編輯。「拒絕請求」會在有單次拒絕選項時自動拒絕。「全部自動允許」會核准所有單次權限請求，包含執行指令，請只在信任的專案使用。切換時也會處理符合條件的待處理請求。永久授權仍需手動確認。代理程式自己的模式和已儲存的規則維持原狀。
+
+「設定」的代理程式頁面可分別儲存各代理程式的預設值。設定只套用至這部裝置上目前設定檔的新終端機與工作樹。遠端設定會綁定連線和主機設定檔。既有終端機保留各自的選擇，權限變更要等主機確認才會儲存。
 
 Linux 若具備 systemd 使用者服務、D-Bus、cgroup v2 與 systemd 指令，每個互動式 Codex 工作會使用獨立的程序群組。中止或關閉時會等待群組清空。中止後仍能續接對話。中止前的寫入及群組外的工作無法撤銷。其他環境沿用主機的中止行為，重試前請確認檔案。PM 的所有權與復原規則維持原樣。
 

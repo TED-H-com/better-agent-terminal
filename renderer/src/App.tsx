@@ -7,6 +7,7 @@ import { useEffect, useState, useCallback, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import i18next from 'i18next'
 import { workspaceStore } from './stores/workspace-store'
+import { bindPermissionScope } from './bac/agent-permissions'
 import { settingsStore } from './stores/settings-store'
 import { Sidebar } from './components/Sidebar'
 import { UpdateBanner } from './components/UpdateBanner'
@@ -215,6 +216,12 @@ export default function App() {
   useEffect(() => {
     if (remoteClientConnected) remoteUnavailableRef.current = false
   }, [remoteClientConnected])
+  // bac-hook: acp-permission-scope
+  useEffect(() => {
+    bindPermissionScope(activeProfileId, activeProfileIsRemote, activeRemoteOrigin, activeRemoteProfileId)
+    return () => bindPermissionScope(null, false, null, null)
+  }, [activeProfileId, activeProfileIsRemote, activeRemoteOrigin, activeRemoteProfileId])
+
   // Keep the workspace store's reload scope in sync with the active profile.
   // Remote windows gate host workspace:reload broadcasts by the host profile id
   // they're viewing; local windows clear it and fall back to windowId targeting.

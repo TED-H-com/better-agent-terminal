@@ -14,10 +14,12 @@ import { host } from '../host-api'
 import { workspaceStore } from '../stores/workspace-store'
 import type { TerminalInstance } from '../types'
 import { getAgentPreset } from '../types/agent-presets'
+import { AgentPermissions } from './AgentPermissions'
+import { modeOf, type AcpPermissionMode } from './agent-permissions'
 import { AgentMessageBox } from './AgentMessageBox'
 import { AgentTimelineRow } from './AgentTimelineRows'
 import {
-  FAILURE_CODES, handOverMessage, liveState, messageOf, openAgentSession, PERMISSION_MODES,
+  FAILURE_CODES, handOverMessage, liveState, messageOf, openAgentSession, setSessionPermissionMode,
   type Conversation, type SessionFailure,
 } from './agent-session'
 import { EMPTY_TIMELINE, reduceTimeline, toolSummary, type AgentEvent, type AgentPermission, type TimelineFilter } from './agent-timeline'
@@ -43,9 +45,6 @@ type Phase = { kind: 'opening' } | { kind: 'ready' } | { kind: 'failed'; failure
 
 /** The rows of a long conversation that are drawn at first; the earlier ones are a click away. */
 const ROWS_SHOWN = 200
-
-const modeOf = (mode: string | undefined): string =>
-  (PERMISSION_MODES as readonly string[]).includes(mode ?? '') ? (mode as string) : 'default'
 
 function PermissionCard({ name, permission, more, active, onAnswer, onStop }: {
   name: string
@@ -278,6 +277,10 @@ export const AcpAgentPanel = memo(function AcpAgentPanel({
   const [notice, setNotice] = useState<string | null>(null)
   // The conversation that was asked for could not be loaded. Said until the user goes on.
   const [notLoaded, setNotLoaded] = useState(false)
+  const [changingMode, setChangingMode] = useState(false)
+  const [modeAttempt, setModeAttempt] = useState(0)
+  const [answering, setAnswering] = useState(false)
+  const modeRevision = useRef(0)
   const [choosing, setChoosing] = useState(false)
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set())
   const [shownRows, setShownRows] = useState(ROWS_SHOWN)
@@ -297,6 +300,7 @@ export const AcpAgentPanel = memo(function AcpAgentPanel({
     const on = (make: (value: unknown) => AgentEvent) => (id: string, value: unknown) => {
       if (id !== sessionId) return
       const event = make(value)
+      if (event.type === 'modeChange') modeRevision.current++
       if (bufferRef.current) bufferRef.current.push(event)
       else dispatch(event)
     }
@@ -352,6 +356,15 @@ export const AcpAgentPanel = memo(function AcpAgentPanel({
     agentControls(sessionId).then(found => { if (!stale && found) setControls(found) }, () => {})
     return () => { stale = true }
   }, [controlsRevision, ready, sessionId])
+
+  // Reflect host-confirmed mode changes, including another client's selection
+  // and the snapshot after reconnect. Never save a draft or a refused change.
+  useEffect(() => {
+    const mode = modeOf(timeline.permissionMode)
+    if (ready && (mode !== 'default' || terminal.permissionMode !== undefined)) {
+      workspaceStore.updateTerminalPermissionMode(sessionId, mode)
+    }
+  }, [ready, sessionId, terminal.permissionMode, timeline.permissionMode])
 
   // What the rest of the app shows about this terminal: that it works, and that it waits for an answer.
   const asked = ready ? timeline.permissions[0] ?? null : null
@@ -430,15 +443,35 @@ export const AcpAgentPanel = memo(function AcpAgentPanel({
     return false
   }, [running, sessionId])
 
-  const cycleMode = () => {
-    const next = PERMISSION_MODES[((PERMISSION_MODES as readonly string[]).indexOf(timeline.permissionMode) + 1) % PERMISSION_MODES.length]
-    // Shown at once and kept for the next start; a running session is told as well. When it
-    // could not be told, it keeps its mode until then, and the panel says so.
+  const chooseMode = async (next: AcpPermissionMode) => {
+    if (!ready || changingMode || answering) return
+    const opening = requestRef.current
+    const revision = modeRevision.current
     setNotice(null)
-    dispatch({ type: 'modeChange', mode: next })
-    workspaceStore.updateTerminalPermissionMode(sessionId, next)
-    void Promise.resolve(host.claude.setPermissionMode(sessionId, next))
-      .catch(error => setNotice(t('controls.failed', { name, error: messageOf(error) })))
+    setChangingMode(true)
+    try {
+      const accepted = await setSessionPermissionMode(sessionId, next)
+      if (requestRef.current !== opening) return
+      if (!accepted) setNotice(t('mode.refused'))
+      // A host event is authoritative, including a newer choice from another client.
+      else if (modeRevision.current === revision) dispatch({ type: 'modeChange', mode: next })
+    } catch (error) {
+      if (requestRef.current === opening) setNotice(t('controls.failed', { name, error: messageOf(error) }))
+    } finally {
+      setModeAttempt(before => before + 1)
+      setChangingMode(false)
+    }
+  }
+
+  const answerPermission = async (result: Record<string, unknown>) => {
+    if (!asked || changingMode || answering) return
+    setAnswering(true)
+    try {
+      const taken = await host.claude.resolvePermission(sessionId, asked.toolUseId, result)
+      if (taken === false) throw new Error(t('mode.refused'))
+    } finally {
+      setAnswering(false)
+    }
   }
 
   const chooseControl = (control: AgentControl, value: string) => {
@@ -470,6 +503,16 @@ export const AcpAgentPanel = memo(function AcpAgentPanel({
   const card = asked ? 'permission' : choosing && agent ? 'conversations' : phase.kind === 'failed' ? 'failure' : null
   const said = notice ?? (notLoaded ? t('panel.notLoaded', { name }) : null)
   const mode = modeOf(timeline.permissionMode)
+  const modePicker = (
+    <AgentPermissions
+      key={`${sessionId}:${mode}:${modeAttempt}:${asked?.toolUseId ?? ''}`}
+      name={name}
+      value={mode}
+      disabled={!ready || changingMode || answering}
+      waiting={!!asked}
+      onApply={chooseMode}
+    />
+  )
   const meta = timeline.meta
   // The commands are told once, when the agent publishes them. A panel that was not there then
   // has them from what it read of the session.
@@ -544,7 +587,7 @@ export const AcpAgentPanel = memo(function AcpAgentPanel({
           permission={asked}
           more={timeline.permissions.length - 1}
           active={isActive}
-          onAnswer={result => host.claude.resolvePermission(sessionId, asked.toolUseId, result)}
+          onAnswer={answerPermission}
           onStop={stop}
         />
       )}
@@ -569,7 +612,8 @@ export const AcpAgentPanel = memo(function AcpAgentPanel({
           }}
         />
       )}
-      {said && !card && <div className="bac-agent-notice bac-agent-notice-bar">{said}</div>}
+      {card === 'permission' && <div className="bac-agent-waiting-mode">{modePicker}</div>}
+      {said && (!card || card === 'permission') && <div className="bac-agent-notice bac-agent-notice-bar">{said}</div>}
 
       <AgentMessageBox
         name={name}
@@ -583,13 +627,7 @@ export const AcpAgentPanel = memo(function AcpAgentPanel({
         onSend={send}
         onStop={stop}
       >
-        <span
-          className={`claude-status-btn claude-mode-${mode}`}
-          onClick={cycleMode}
-          title={t('mode.title', { name, mode: t(`mode.${mode}`) })}
-        >
-          {t(`mode.${mode}`)}
-        </span>
+        {!card && modePicker}
         {controls?.controls.map(control => (
           <ControlSelect key={control.id} control={control} disabled={!ready} onChoose={chooseControl} />
         ))}

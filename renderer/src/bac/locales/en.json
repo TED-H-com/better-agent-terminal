@@ -94,11 +94,24 @@
     "failed": "The answer was not taken: {{error}}"
   },
   "mode": {
-    "title": "What {{name}} may do without asking: {{mode}}. Click to change.",
+    "title": "{{name}} currently uses {{mode}}.",
     "default": "Ask",
-    "acceptEdits": "Accept edits",
-    "bypassPermissions": "Allow all",
-    "dontAsk": "Refuse all"
+    "acceptEdits": "Auto-accept edits",
+    "dontAsk": "Refuse requests",
+    "bypassPermissions": "All permissions allowed",
+    "label": "BAT permissions",
+    "defaultForProfile": "New terminals in this profile",
+    "save": "Save default",
+    "apply": "Apply",
+    "applyWaiting": "Apply to pending requests",
+    "cancel": "Cancel",
+    "askHint": "Ask for each permission the agent requests.",
+    "editsHint": "Auto-approve reads, searches and edits. Ask before running commands and other actions.",
+    "denyHint": "Refuse permission requests when the agent offers a one-time refusal.",
+    "allHint": "Auto-approve all one-time permission requests, including commands. Use only in trusted projects.",
+    "scopeHint": "This device remembers the choice for new terminals and worktrees in this profile. Existing sessions keep their own mode. BAT asks before granting permanent permission.",
+    "saveFailed": "Cannot save a default for this profile. Check the active profile and local storage.",
+    "refused": "The host did not accept the change. Check the connection and try again."
   },
   "controls": {
     "failed": "{{name}} did not take the change: {{error}}"

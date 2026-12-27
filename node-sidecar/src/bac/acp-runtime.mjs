@@ -51,6 +51,8 @@ const MAX_LISTED_SESSIONS = 50
 const TOOL_KINDS = new Set(['read', 'edit', 'delete', 'move', 'search', 'execute', 'think', 'fetch', 'switch_mode', 'other'])
 const CONTROL_KINDS = new Set(['model', 'mode', 'thought_level'])
 // The permission modes of the session methods that decide a prompt without asking the user.
+const PERMISSION_MODES = new Set(['default', 'acceptEdits', 'dontAsk', 'bypassPermissions'])
+const permissionModeOf = (mode) => PERMISSION_MODES.has(mode) ? mode : 'default'
 const EDIT_KINDS = new Set(['read', 'edit', 'search'])
 
 let sequence = 0
@@ -92,7 +94,7 @@ function asFailure(record, error) {
   if (needsSignIn(error)) {
     logWarn(`[bac-agent] ${record.agent.id} ${short(record.sessionId)}: not signed in: ${message}`)
     return new SessionFailure('sign_in_required',
-      `${name} is not signed in on this machine. Run "${signIn}" in a terminal there, then try again.`, { signIn, detail: message })
+      `${name} is not signed in on this machine. Open Agent accounts in the app, sign in and retry.`, { signIn, detail: message })
   }
   return new SessionFailure('agent_failed', message.startsWith(name) ? message : `${name}: ${message}`)
 }
@@ -495,6 +497,16 @@ function pickOption(options, kinds) {
 
 const selected = (option) => (option ? { outcome: { outcome: 'selected', optionId: option.optionId } } : { outcome: { outcome: 'cancelled' } })
 
+// Only decide this request. An agent's "always" options may outlive the BAT session,
+// making a later switch back to Ask ineffective. Leave those decisions to the user.
+function automaticAnswer(mode, toolName, options) {
+  const allow = mode === 'bypassPermissions' || (mode === 'acceptEdits' && EDIT_KINDS.has(toolName))
+  const kind = allow ? 'allow_once' : mode === 'dontAsk' ? 'reject_once' : null
+  const option = kind && pickOption(options, [kind])
+  // The wire reply identifies an option only by its id. Never guess between duplicate ids.
+  return option?.optionId && options.filter(item => item.optionId === option.optionId).length === 1 ? option : null
+}
+
 function requestPermission(record, params) {
   const options = (Array.isArray(params?.options) ? params.options : [])
     .filter((option) => typeof option?.optionId === 'string')
@@ -505,10 +517,7 @@ function requestPermission(record, params) {
   const toolName = TOOL_KINDS.has(call.kind) ? call.kind : record.tools.get(call.toolCallId)?.toolName ?? 'other'
   // A mode that answers by itself does so only with an option the agent offers; without one the
   // user is asked after all.
-  const mode = record.permissionMode
-  const answer = mode === 'bypassPermissions' || (mode === 'acceptEdits' && EDIT_KINDS.has(toolName))
-    ? pickOption(options, ['allow_once', 'allow_always'])
-    : mode === 'dontAsk' ? pickOption(options, ['reject_once', 'reject_always']) : null
+  const answer = automaticAnswer(record.permissionMode, toolName, options)
   if (answer) {
     if (answer.kind.startsWith('reject_')) record.turn.denied = true
     return selected(answer)
@@ -747,7 +756,7 @@ function newRecord(sessionId, agent, options) {
     agentPreset: typeof options.agentPreset === 'string' ? options.agentPreset : agent.presets[0],
     active: true,
     options: { ...options },
-    permissionMode: typeof options.permissionMode === 'string' ? options.permissionMode : 'default',
+    permissionMode: permissionModeOf(options.permissionMode),
     model: undefined,
     effort: undefined,
     sdkSessionId: null,
@@ -845,7 +854,8 @@ async function begin(sessionId, options, loadId) {
     if (existing && existing.agent === agent && options.cwd === givenOptions(existing).cwd
         && (!loadId || existing.sdkSessionId === loadId)) {
       // Starting a session that is there is a client looking at it again, not a new conversation.
-      if (typeof options.permissionMode === 'string') existing.permissionMode = options.permissionMode
+      // A stale client reattaching mid-turn cannot change a pending decision.
+      if (!existing.turn && typeof options.permissionMode === 'string') existing.permissionMode = permissionModeOf(options.permissionMode)
       try {
         await ensureConnected(existing)
       } catch (error) {
@@ -1064,6 +1074,9 @@ export function state(params) {
     streamingThinking: record.streamingThinking || '',
     pendingAskUser: null,
     pendingPermission: firstPending(record),
+    ...(record.pendingPermissions.size > 1
+      ? { pendingPermissions: Array.from(record.pendingPermissions.values(), entry => entry.data) }
+      : {}),
     agent: agentInfoOf(record),
   }
 }
@@ -1090,14 +1103,19 @@ export function contextUsage(params) {
 export async function setPermissionMode(params) {
   const record = records.get(params?.sessionId)
   if (typeof params?.mode !== 'string') return false
-  if (!record) {
-    const before = remembered.get(params?.sessionId)
-    if (!before) return false
-    before.permissionMode = params.mode
-  } else {
-    record.permissionMode = params.mode
+  const target = record ?? remembered.get(params.sessionId)
+  if (!target) return false
+  const mode = permissionModeOf(params.mode)
+  target.permissionMode = mode
+  sendEvent('claude:modeChange', { sessionId: params.sessionId, mode })
+  if (record?.turn && !record.turn.cancel) {
+    // Resolve synchronously from the live map. A concurrent user's answer or Stop
+    // may already have removed the request, in which case there is nothing to do.
+    for (const [toolUseId, entry] of record.pendingPermissions) {
+      const option = automaticAnswer(mode, entry.data.toolName, entry.options)
+      if (option) finishPermission(record, toolUseId, entry, option)
+    }
   }
-  sendEvent('claude:modeChange', { sessionId: params.sessionId, mode: params.mode })
   return true
 }
 
@@ -1144,26 +1162,28 @@ export async function setControl(params) {
   return controls(params)
 }
 
-export async function resolvePermission(params) {
-  const sessionId = params?.sessionId
-  const toolUseId = params?.toolUseId
-  const record = records.get(sessionId)
-  const entry = record?.pendingPermissions.get(toolUseId)
-  if (entry) {
-    const option = chosenOption(entry.options, params.result)
-    if (!option) throw new Error('claude.resolvePermission: the result stands for none of the offered options')
-    record.pendingPermissions.delete(toolUseId)
-    if (option === REFUSE_BY_CANCELLING) {
-      // The agent offered no way to refuse, so the refusal ends the turn.
-      entry.resolve(selected(null))
-      cancelTurn(record, 'interrupted')
-    } else {
-      if (option.kind.startsWith('reject_') && record.turn) record.turn.denied = true
-      entry.resolve(selected(option))
-    }
+function finishPermission(record, toolUseId, entry, option) {
+  record.pendingPermissions.delete(toolUseId)
+  if (option === REFUSE_BY_CANCELLING) {
+    // The agent offered no way to refuse, so the refusal ends the turn.
+    entry.resolve(selected(null))
+    cancelTurn(record, 'interrupted')
+  } else {
+    if (option.kind.startsWith('reject_') && record.turn) record.turn.denied = true
+    entry.resolve(selected(option))
   }
-  sendEvent('claude:permission-resolved', { sessionId, toolUseId })
-  return Boolean(entry)
+  sendEvent('claude:permission-resolved', { sessionId: record.sessionId, toolUseId })
+}
+
+export async function resolvePermission(params) {
+  const record = records.get(params?.sessionId)
+  const toolUseId = params?.toolUseId
+  const entry = record?.pendingPermissions.get(toolUseId)
+  if (!entry) return false
+  const option = chosenOption(entry.options, params.result)
+  if (!option) throw new Error('claude.resolvePermission: the result stands for none of the offered options')
+  finishPermission(record, toolUseId, entry, option)
+  return true
 }
 
 export async function cleanupWorktree(params) {

@@ -94,11 +94,24 @@
     "failed": "答复没有被接受：{{error}}"
   },
   "mode": {
-    "title": "{{name}} 不必询问就能做的事：{{mode}}。点击可切换。",
-    "default": "先询问",
-    "acceptEdits": "接受编辑",
-    "bypassPermissions": "全部允许",
-    "dontAsk": "全部拒绝"
+    "title": "{{name}} 当前使用“{{mode}}”。",
+    "default": "逐次询问",
+    "acceptEdits": "自动允许编辑",
+    "dontAsk": "拒绝请求",
+    "bypassPermissions": "全部自动允许",
+    "label": "BAT 权限",
+    "defaultForProfile": "此配置文件的新终端",
+    "save": "保存默认值",
+    "apply": "应用",
+    "applyWaiting": "应用到待处理请求",
+    "cancel": "取消",
+    "askHint": "每次智能体请求权限时都先询问。",
+    "editsHint": "自动允许读取、搜索和编辑。执行命令及其他操作前仍会询问。",
+    "denyHint": "智能体提供单次拒绝选项时，自动拒绝权限请求。",
+    "allHint": "自动允许所有单次权限请求，包括执行命令。请仅在信任的项目中使用。",
+    "scopeHint": "本设备会将选择应用到此配置文件的新终端和工作树。现有会话保留原有模式。永久授权仍需手动确认。",
+    "saveFailed": "无法保存默认值，请检查当前配置文件和本地存储。",
+    "refused": "主机未接受更改，请检查连接后重试。"
   },
   "controls": {
     "failed": "{{name}} 没有接受这项更改：{{error}}"

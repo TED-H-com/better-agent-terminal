@@ -56,7 +56,7 @@ test('an agent that is not signed in says how to sign in', async () => {
     const { sessionId, result } = await start(agent)
     assert.deepEqual(result, {
       ok: false,
-      error: `${name} is not signed in on this machine. Run "${signIn}" in a terminal there, then try again.`,
+      error: `${name} is not signed in on this machine. Open Agent accounts in the app, sign in and retry.`,
       code: 'sign_in_required',
       signIn,
       detail: 'Authentication required',
@@ -173,7 +173,7 @@ test('an agent that loses its sign-in during a session says how to sign in', asy
 
   assert.deepEqual(named(failed.events, 'claude:error'), [{
     sessionId,
-    error: 'Antigravity is not signed in on this machine. Run "agy login" in a terminal there, then try again.',
+    error: 'Antigravity is not signed in on this machine. Open Agent accounts in the app, sign in and retry.',
   }])
 })
 

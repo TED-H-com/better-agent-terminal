@@ -126,6 +126,8 @@ async function app(cmd, args) {
   calls.push({ cmd, args })
   switch (cmd) {
     case 'bac_dashboard': return localDashboard(args.op)
+    case 'app_get_window_index': return 1
+    case 'profile_list': return { profiles: [{ id: 'p-test', type: 'local', name: 'Default' }], activeProfileIds: ['p-test'] }
     case 'workspace_load': return saved.workspace
     case 'workspace_save': saved.workspace = args.data; return true
     case 'settings_load': return JSON.stringify({ language })
@@ -220,6 +222,12 @@ const panel = page.locator('.bac-agent-panel:visible')
 const input = panel.locator('textarea.claude-input')
 const timeline = panel.locator('.claude-timeline')
 const option = (text) => panel.locator('.claude-permission-option', { hasText: text })
+const permissions = panel.locator('.bac-agent-mode')
+const permissionSelect = permissions.locator('select')
+const changeMode = async (mode, waiting = false) => {
+  await permissionSelect.selectOption(mode)
+  await permissions.getByRole('button', { name: waiting ? texts.mode.applyWaiting : texts.mode.apply, exact: true }).click()
+}
 const modelSelect = panel.locator('select.claude-effort-select').filter({ has: page.locator('option[value="fake-small"]') })
 const named = (text, name) => text.replace('{{name}}', name)
 if (shotDir) mkdirSync(shotDir, { recursive: true })
@@ -385,12 +393,18 @@ await step('a model chosen in the panel reaches the agent and is kept by the ter
   expect(agy.received('session/set_model').at(-1)?.params?.modelId === 'fake-small', 'the agent was told')
 })
 
-await step('what the agent may do without asking is changed with a click', async () => {
-  const button = panel.locator('.claude-status-btn')
-  expect((await button.innerText()) === texts.mode.default, `the session asks: ${await button.innerText()}`)
-  await button.click()
+await step('the mode picker lists the available choices and asks for explicit confirmation', async () => {
+  expect(await permissionSelect.inputValue() === 'default', 'the session asks')
+  expect(same(await permissionSelect.locator('option').allInnerTexts(), [
+    texts.mode.default, texts.mode.acceptEdits, texts.mode.dontAsk, texts.mode.bypassPermissions,
+  ]), 'all permission modes are named')
+  await permissionSelect.selectOption('bypassPermissions')
+  await permissions.getByRole('button', { name: texts.mode.cancel }).click()
+  expect(await permissionSelect.inputValue() === 'default', 'a cancelled bypass changes nothing')
+  expect(of('claude_set_permission_mode').length === 0, 'nothing reached the host')
+  await changeMode('acceptEdits')
   await until(async () => (await rig.state('t-agy')).permissionMode === 'acceptEdits', 'the session accepts edits')
-  expect((await button.innerText()) === texts.mode.acceptEdits, 'the panel says so')
+  expect(await permissionSelect.inputValue() === 'acceptEdits', 'the panel says so')
   await until(() => terminalSaved('t-agy').permissionMode === 'acceptEdits', 'the terminal keeps the mode')
   await say('ask:e2:Edit other.ts\nsay:Edited without a question')
   await answered('Edited without a question')
@@ -400,24 +414,41 @@ await step('what the agent may do without asking is changed with a click', async
 })
 
 await step('a mode change that does not reach the session is said, and the session keeps its mode', async () => {
-  const button = panel.locator('.claude-status-btn')
   const notice = panel.locator('.bac-agent-notice-bar')
   modeChangesLost = 1
-  await button.click()
+  await changeMode('bypassPermissions')
   await until(async () => (await notice.count()) === 1, 'the panel says that the change was not taken')
   const [before, after] = named(texts.controls.failed, 'Antigravity').split('{{error}}')
   const said = await notice.innerText()
   expect(said === `${before}The app did not answer.${after}`, `the reason is said: ${said}`)
   expect((await rig.state('t-agy')).permissionMode === 'acceptEdits', 'the session still accepts edits')
+  expect(terminalSaved('t-agy').permissionMode === 'acceptEdits', 'a failed bypass is never stored')
+  expect(await permissionSelect.inputValue() === 'acceptEdits', 'failed switches return to the confirmed mode')
   await shot('mode-not-taken')
   // Back to the mode of the session; a change that is taken ends the notice.
   for (const mode of ['dontAsk', 'default', 'acceptEdits']) {
-    await button.click()
+    await changeMode(mode)
     await until(async () => (await rig.state('t-agy')).permissionMode === mode, `the session has ${mode}`)
   }
   await until(async () => (await notice.count()) === 0, 'nothing is said any more')
-  expect((await button.innerText()) === texts.mode.acceptEdits, 'the panel shows the mode of the session')
+  expect(await permissionSelect.inputValue() === 'acceptEdits', 'the panel shows the mode of the session')
   await until(() => terminalSaved('t-agy').permissionMode === 'acceptEdits', 'the terminal keeps the mode')
+})
+
+await step('a switch while a command waits approves it once and updates subsequent prompts', async () => {
+  await say('askrun:e3:Run script\naskrun:e4:Run second script\nsay:commands done')
+  const card = panel.locator('.claude-permission-card')
+  await card.waitFor({ timeout: 20_000 })
+  await permissionSelect.selectOption('bypassPermissions')
+  expect((await rig.state('t-agy')).pendingPermission?.toolUseId === 'e3', 'selecting alone cannot answer a pending prompt')
+  await shot('permission-switch')
+  await changeMode('bypassPermissions', true)
+  await answered('commands done')
+  await idle()
+  expect(agy.answers().slice(-2).every(item => item.outcome.optionId === 'yes-once'), 'both commands were approved once')
+  await until(() => terminalSaved('t-agy').permissionMode === 'bypassPermissions', 'the confirmed mode is saved')
+  await changeMode('acceptEdits')
+  await until(() => terminalSaved('t-agy').permissionMode === 'acceptEdits', 'edits only again')
 })
 
 await step('a restart ends the agent and loads the conversation again', async () => {
@@ -438,7 +469,7 @@ await step('a restart ends the agent and loads the conversation again', async ()
   expect(agy.received('session/load').length === 1, 'the agent was asked to load the conversation')
   await answered('Hello from the scripted agent')
   expect((await panel.locator('.bac-agent-notice-bar').count()) === 0, 'nothing is said about a conversation that was not loaded')
-  expect((await panel.locator('.claude-status-btn').innerText()) === texts.mode.acceptEdits, 'the mode is the one the terminal keeps')
+  expect(await permissionSelect.inputValue() === 'acceptEdits', 'the mode is the one the terminal keeps')
   await shot('restarted')
 })
 
@@ -624,7 +655,13 @@ await step('the settings say where the agents are and store how one is started',
   const section = page.locator('.bac-agent-settings')
   for (let index = 0; index < (await tabs.count()) && (await section.count()) === 0; index += 1) await tabs.nth(index).click()
   expect((await section.count()) === 2, `a form for each agent, saw ${await section.count()}`)
+  const agyDefault = section.filter({ hasText: 'Antigravity' }).locator('.bac-agent-mode')
+  await agyDefault.locator('select').selectOption('bypassPermissions')
+  await agyDefault.getByRole('button', { name: texts.mode.save }).click()
+  await until(async () => await agyDefault.locator('button').count() === 0, 'the default is saved')
+  expect((await rig.state('t-agy')).permissionMode === 'acceptEdits', 'defaults leave open terminals alone')
   const grok = section.filter({ hasText: 'Grok' })
+  expect(await grok.locator('.bac-agent-mode select').inputValue() === 'default', 'Grok still asks')
   await grok.scrollIntoViewIfNeeded()
   expect((await grok.innerText()).includes(texts.settings.missing.replace('{{command}}', 'grok')), 'the form says that the program was not found')
   const fields = grok.locator('input[type="text"]')
@@ -685,6 +722,7 @@ await step('a terminal added from the menu gets a session of its own', async () 
   currentId = added.id
   await until(() => startsOf(added.id).length === 1, 'its session is started')
   await until(() => input.isEnabled(), 'the message box is open')
+  expect(startsOf(added.id)[0].args.options.permissionMode === 'bypassPermissions', 'only this new terminal gets the explicit profile default')
   expect(startsOf(added.id)[0].args.options.cwd === agy.cwd, 'in the folder of the workspace')
   expect(of('pty_create').length === 0, 'and no shell')
   expect((await timeline.innerText()).includes(texts.panel.empty), 'its conversation is a new one')
@@ -713,7 +751,7 @@ await step('a page that is loaded again shows the session that is running, witho
   await until(() => input.isEnabled(), 'the message box is open')
   await answered('Hello from the scripted agent')
   expect(of('claude_start_session').length === starts, 'no start was asked for')
-  expect((await panel.locator('.claude-status-btn').innerText()) === texts.mode.acceptEdits, 'the mode is the one of the session')
+  expect(await permissionSelect.inputValue() === 'acceptEdits', 'the mode is the one of the session')
   await until(async () => (await modelSelect.count()) === 1, 'what the agent offers is read again')
   await input.fill('/')
   await until(async () => (await panel.locator('.claude-slash-name').count()) === 2, 'the commands the agent published earlier are offered')
