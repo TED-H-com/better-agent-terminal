@@ -386,6 +386,7 @@ struct Views {
     queued: Cell<bool>,
     labels: RefCell<Vec<String>>,
     focused: Cell<bool>,
+    scope: Cell<Option<Scope>>,
 }
 
 impl Windows for Views {
@@ -398,11 +399,13 @@ impl Windows for Views {
     fn open(&self) -> bool {
         self.visible.get()
     }
-    fn focus(&self) -> Result<(), ()> {
+    fn focus(&self, scope: Option<Scope>) -> Result<(), ()> {
+        self.scope.set(scope);
         self.focused.set(true);
         Ok(())
     }
-    fn create(&self, label: &str, url: Url) -> Result<(), ()> {
+    fn create(&self, label: &str, url: Url, scope: Option<Scope>) -> Result<(), ()> {
+        self.scope.set(scope);
         assert_eq!(url.scheme(), "file");
         self.labels.borrow_mut().push(label.into());
         if self.fail.get() {
@@ -896,6 +899,40 @@ mod process {
         assert!(!rig.root.path().join("central").exists());
         rig.write("status", 0, "{");
         assert_eq!(rig.act(Op::Status).central, Central::Unknown);
+    }
+
+    #[test]
+    fn scoped_navigation_requires_feature_on_the_opening_launcher() {
+        let rig = Rig::new();
+        let scope = Scope::new(&"AB".repeat(32), "default", "work").unwrap();
+        rig.choose();
+        rig.browser();
+        let blocked = rig.act(Op::WorkMap(scope));
+        assert!(!blocked.window && blocked.notice == Some(Notice::Failed));
+        assert!(!rig.calls().contains("browser"));
+        assert!(rig.act(Op::Open).window);
+        rig.answer(
+            "describe",
+            0,
+            json!({
+                "protocol":1, "runtime_version":"fixture",
+                "features":["embedded_dashboard","pm_work_map_v1"],
+                "data_dir":rig.root.path().join("central"),
+            }),
+        );
+        rig.choose();
+        assert_eq!(rig.act(Op::WorkMap(scope)).notice, Some(Notice::Failed));
+        assert!(!rig.view.focused.get());
+        rig.view.visible.set(false);
+        let ready = rig.act(Op::WorkMap(scope));
+        assert!(ready.window && ready.notice.is_none());
+        assert!(rig.view.scope.get() == Some(scope));
+        let opened = rig.calls();
+        assert!(rig.act(Op::Open).window);
+        assert!(rig.view.scope.get().is_none());
+        assert!(rig.act(Op::WorkMap(scope)).window);
+        assert!(rig.view.scope.get() == Some(scope));
+        assert_eq!(rig.calls(), opened);
     }
 
     #[test]

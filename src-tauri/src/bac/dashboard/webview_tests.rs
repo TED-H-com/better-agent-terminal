@@ -199,3 +199,41 @@ fn a_link_that_leaves_the_dashboard_goes_to_the_opener_and_opens_no_window() {
     assert!(ran(), "the Dashboard page was replaced");
     assert_eq!(gtk::Window::list_toplevels().len(), windows);
 }
+
+// A document-start selector must be visible before the page's first read.
+// Returning to the fleet must produce a same-document route change.
+#[test]
+#[ignore = "needs a display"]
+fn scoped_map_opens_without_a_global_read_and_can_return_to_fleet() {
+    gtk::init().unwrap();
+    let window = gtk::Window::new(gtk::WindowType::Toplevel);
+    let container = gtk::Box::new(gtk::Orientation::Vertical, 0);
+    window.add(&container);
+    window.show_all();
+    let page = serve("<!doctype html><title></title><script>document.title=location.hash || 'unscoped'; window.onhashchange=()=>{document.title='next'+location.hash}</script>");
+    let scoped = super::Scope::new(&"AB".repeat(32), "default", "工作-01").unwrap();
+    let view = WebViewBuilder::new()
+        .with_url(format!("{page}dashboard/"))
+        .with_initialization_script(scoped.initial_route())
+        .build_gtk(&container)
+        .unwrap();
+    assert!(remove_channel(&view.webview()));
+    assert!(pump(LOAD, || view
+        .webview()
+        .title()
+        .is_some_and(|t| !t.is_empty())));
+    let initial = view.webview().title().unwrap();
+    assert_eq!(
+        initial,
+        "#/work-map/bat/08a420a99445c6be57cdd821f0af239352699917df39d62c9ccfc03cd2831c1b"
+    );
+    let current = Url::parse(&view.url().unwrap()).unwrap();
+    let fleet = super::work_map::destination(current, None)
+        .unwrap()
+        .unwrap();
+    view.load_url(fleet.as_str()).unwrap();
+    assert!(pump(LOAD, || view
+        .webview()
+        .title()
+        .is_some_and(|t| t == "next#/work-map")));
+}

@@ -177,6 +177,9 @@
     "failed": "Pairing failed. Check the token, server fingerprint and selected profile."
   },
   "overview": {
+    "map": "Project work map",
+    "openingMap": "Opening map…",
+    "mapUnavailable": "Could not open this work map. Check the connected profile and Dashboard runtime. This workspace summary is still available.",
     "title": "Workspace dashboard",
     "local": "This computer",
     "refresh": "Refresh Git",

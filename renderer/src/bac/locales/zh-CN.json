@@ -177,6 +177,9 @@
     "failed": "配对失败。请确认令牌、服务器指纹和远程配置。"
   },
   "overview": {
+    "map": "项目工作地图",
+    "openingMap": "正在打开地图…",
+    "mapUnavailable": "无法打开工作地图。请检查当前连接的配置文件和 Dashboard 运行程序。仍可在这里查看工作区摘要。",
     "title": "工作区概览",
     "local": "本机",
     "refresh": "刷新 Git",

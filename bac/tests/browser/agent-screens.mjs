@@ -110,7 +110,7 @@ function localDashboard(op) {
   if (op === 'choose') Object.assign(dashboard, {
     runtime: 'ready', program: join(scratch, 'batc'), version: '0.2.21',
   })
-  if (op === 'open' && dashboard.runtime === 'ready' && !dashboard.window) {
+  if ((op === 'open' || op === 'workMap') && dashboard.runtime === 'ready' && !dashboard.window) {
     handoffs++
     dashboard.central = 'running'
     dashboard.window = true
@@ -771,6 +771,20 @@ await step('the project dashboard switches cached sessions without mixing filter
   await answered('Hello from the other agent')
   expect(reads() === before, 'switching requires no full state read or new agent')
   expect(of('bac_dashboard').length === dashboardRequests, 'no fleet-wide operation')
+})
+
+await step('the project work map sends only a workspace selector on explicit click', async () => {
+  const start = of('bac_dashboard').length
+  const reads = of('claude_get_session_state', 'claude_start_session').length
+  await page.locator('.workspace-tab-btn', { hasText: texts.dashboard.title }).click()
+  await page.getByRole('button', { name: texts.overview.map, exact: true }).click()
+  await until(() => of('bac_dashboard').length > start, 'native selection')
+  expect(same(of('bac_dashboard').slice(start).map(call => call.args), [
+    { op: 'workMap', workspaceId: 'ws', remoteProfileId: null },
+  ]), 'no path, credentials or PM identifier are sent')
+  await page.locator('.bac-session-row:visible').filter({ hasText: 'Grok' }).first().click()
+  await answered('Hello from the other agent')
+  expect(of('claude_get_session_state', 'claude_start_session').length === reads, 'no agent restart or session read')
 })
 
 await step('closing a terminal ends its session', async () => {

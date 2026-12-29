@@ -177,6 +177,9 @@
     "failed": "無法配對。請確認權杖、伺服器指紋和遠端設定檔。"
   },
   "overview": {
+    "map": "專案工作地圖",
+    "openingMap": "開啟地圖中…",
+    "mapUnavailable": "無法開啟工作地圖。請確認目前連線的設定檔與 Dashboard 執行程式。你仍可在這裡查看工作區摘要。",
     "title": "工作區總覽",
     "local": "本機",
     "refresh": "更新 Git",
