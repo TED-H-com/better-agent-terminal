@@ -165,7 +165,11 @@ fn capture(mut cmd: Command, timeout: Duration) -> Result<(i32, Output), ()> {
 }
 
 pub(super) enum Outcome {
-    Ready { version: String, dir: PathBuf },
+    Ready {
+        version: String,
+        dir: PathBuf,
+        map: bool,
+    },
     Outdated(Option<String>),
     State(Central),
     Started,
@@ -306,6 +310,7 @@ fn decode(op: CommandName, code: i32, bytes: &[u8]) -> Result<Outcome, ()> {
             Ok(Outcome::Ready {
                 version,
                 dir: d.data_dir,
+                map: d.features.iter().any(|f| f == "pm_work_map_v1"),
             })
         }
         Status => Ok(Outcome::State(state.ok_or(())?)),

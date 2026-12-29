@@ -8,7 +8,7 @@ use super::{
     download::{folder, Done, Downloads, Request as Download},
     request, reserved,
     window::{blocked, follow, last_window, leave, Navigation},
-    Controller, Reply, Windows,
+    work_map, Controller, Op, Reply, Scope, Windows,
 };
 use std::{
     collections::HashMap,
@@ -53,12 +53,21 @@ pub(crate) fn guard(
 #[tauri::command]
 pub(crate) async fn bac_dashboard(
     app: AppHandle,
+    window: WebviewWindow,
     input: Request<'_>,
 ) -> Result<Reply, &'static str> {
     let InvokeBody::Json(body) = input.body() else {
         return Err("Invalid Dashboard request");
     };
-    let op = request(body)?;
+    let op = if body.get("op").and_then(|v| v.as_str()) == Some("workMap") {
+        let selection = work_map::Selection::parse(body)?;
+        let scope = selection
+            .resolve(&app, window.label())
+            .ok_or("Workspace unavailable")?;
+        Op::WorkMap(scope)
+    } else {
+        request(body)?
+    };
     crate::async_rt::spawn_blocking(move || {
         let controller = app
             .try_state::<Controller>()
@@ -107,8 +116,11 @@ impl Windows for AppHandle {
         dashboards(self).next().is_some()
     }
 
-    fn focus(&self) -> Result<(), ()> {
+    fn focus(&self, scope: Option<Scope>) -> Result<(), ()> {
         let window = dashboards(self).next().ok_or(())?;
+        if let Some(url) = work_map::destination(window.url().map_err(|_| ())?, scope)? {
+            window.navigate(url).map_err(|_| ())?;
+        }
         window
             .unminimize()
             .and_then(|_| window.show())
@@ -116,8 +128,8 @@ impl Windows for AppHandle {
             .map_err(|_| ())
     }
 
-    fn create(&self, label: &str, file: Url) -> Result<(), ()> {
-        let window = build(self, label.to_owned(), file)?;
+    fn create(&self, label: &str, file: Url, scope: Option<Scope>) -> Result<(), ()> {
+        let window = build(self, label.to_owned(), file, scope)?;
         let result = (|| {
             // The last app window may have closed while the launcher was working.
             if bat_windows(self).is_empty() {
@@ -146,6 +158,7 @@ fn builder<'a>(
     app: &'a AppHandle,
     label: &str,
     file: Url,
+    scope: Option<Scope>,
 ) -> WebviewWindowBuilder<'a, Wry, AppHandle> {
     let navigation = Arc::new(Mutex::new(Navigation::File(file.clone())));
     let (state, saving) = (navigation.clone(), navigation.clone());
@@ -153,7 +166,11 @@ fn builder<'a>(
     let staging = crate::app_data::app_data_dir_opt(app)
         .map(|data| data.join("bac").join("dashboard-downloads"));
     let downloads = Downloads::new(staging);
-    WebviewWindowBuilder::new(app, label, WebviewUrl::External(file))
+    let mut builder = WebviewWindowBuilder::new(app, label, WebviewUrl::External(file));
+    if let Some(map) = scope {
+        builder = builder.initialization_script(map.initial_route());
+    }
+    builder
         .title("Dashboard")
         .inner_size(1180., 800.)
         .min_inner_size(800., 600.)
@@ -230,8 +247,13 @@ fn tell(view: &tauri::Webview, done: Done) {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn build(app: &AppHandle, label: String, file: Url) -> Result<WebviewWindow, ()> {
-    builder(app, &label, file).build().map_err(|_| ())
+fn build(
+    app: &AppHandle,
+    label: String,
+    file: Url,
+    scope: Option<Scope>,
+) -> Result<WebviewWindow, ()> {
+    builder(app, &label, file, scope).build().map_err(|_| ())
 }
 
 // WebKitGTK passes each page message to a handler that aborts the process when
@@ -240,11 +262,16 @@ fn build(app: &AppHandle, label: String, file: Url) -> Result<WebviewWindow, ()>
 // deliver a page message in between. Other platforms keep creating it on the
 // calling thread; on Windows, creating it from the main thread can deadlock.
 #[cfg(target_os = "linux")]
-fn build(app: &AppHandle, label: String, file: Url) -> Result<WebviewWindow, ()> {
+fn build(
+    app: &AppHandle,
+    label: String,
+    file: Url,
+    scope: Option<Scope>,
+) -> Result<WebviewWindow, ()> {
     let (send, receive) = std::sync::mpsc::channel();
     let handle = app.clone();
     app.run_on_main_thread(move || {
-        let _ = send.send(build_without_channel(&handle, &label, file));
+        let _ = send.send(build_without_channel(&handle, &label, file, scope));
     })
     .map_err(|_| ())?;
     // A task that never runs drops the sender, so this cannot wait forever.
@@ -252,12 +279,17 @@ fn build(app: &AppHandle, label: String, file: Url) -> Result<WebviewWindow, ()>
 }
 
 #[cfg(target_os = "linux")]
-fn build_without_channel(app: &AppHandle, label: &str, file: Url) -> Result<WebviewWindow, ()> {
+fn build_without_channel(
+    app: &AppHandle,
+    label: &str,
+    file: Url,
+    scope: Option<Scope>,
+) -> Result<WebviewWindow, ()> {
     use std::sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
     };
-    let window = builder(app, label, file).build().map_err(|_| ())?;
+    let window = builder(app, label, file, scope).build().map_err(|_| ())?;
     let removed = Arc::new(AtomicBool::new(false));
     let done = removed.clone();
     // On the main thread the runtime runs this closure before returning.

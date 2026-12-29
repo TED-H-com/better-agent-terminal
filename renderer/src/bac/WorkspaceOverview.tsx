@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { host } from '../host-api'
+import { host, isTauri } from '../host-api'
+import { workspaceStore } from '../stores/workspace-store'
+import { openWorkspaceMap } from './dashboard'
 import type { TerminalInstance, Workspace } from '../types'
 import { getAgentPreset } from '../types/agent-presets'
 import { BAC_NAMESPACE } from './i18n'
@@ -32,9 +34,20 @@ export function WorkspaceOverview({ workspace, terminals, active, remote, connec
   const [git, setGit] = useState<Summary | null>()
   const [revision, setRevision] = useState(0)
   const [loading, setLoading] = useState(false)
+  const [map, setMap] = useState<'idle' | 'opening' | 'failed'>('idle')
   const path = workspace.folderPath
   // A disconnected remote window must never query the desktop's matching path.
   const offline = remote !== undefined && !connected
+  const openMap = async () => {
+    if (offline || !active || map === 'opening') return
+    const profile = workspaceStore.getViewedRemoteProfileId()
+    if ((remote !== undefined) !== (profile !== null)) {
+      setMap('failed')
+      return
+    }
+    setMap('opening')
+    setMap(await openWorkspaceMap(workspace.id, profile) ? 'idle' : 'failed')
+  }
   useEffect(() => {
     if (offline) {
       setGit(null)
@@ -62,8 +75,13 @@ export function WorkspaceOverview({ workspace, terminals, active, remote, connec
         <h2>{workspace.alias || workspace.name}</h2>
         <code>{path}</code>
       </div>
-      <button type="button" disabled={offline || loading} onClick={() => setRevision(n => n + 1)}>{t('overview.refresh')}</button>
+      <div className="bac-workspace-actions">
+        {isTauri() && <button type="button" className="bac-workspace-map" disabled={offline || !active || map === 'opening'}
+          aria-busy={map === 'opening'} onClick={openMap}>{t(map === 'opening' ? 'overview.openingMap' : 'overview.map')}</button>}
+        <button type="button" disabled={offline || loading} onClick={() => setRevision(n => n + 1)}>{t('overview.refresh')}</button>
+      </div>
     </header>
+    {map === 'failed' && <p role="status">{t('overview.mapUnavailable')}</p>}
     <div className="bac-project-counts">
       {([
         ['all', t('overview.sessions'), rows.length],

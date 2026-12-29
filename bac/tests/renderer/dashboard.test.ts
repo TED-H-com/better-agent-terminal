@@ -7,7 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { bridge } from './bridge.ts'
 import i18next from '../../../renderer/src/i18n.ts'
 import {
-  allowSharing, dashboard, presentation, stopSharing, type DashboardReply,
+  allowSharing, dashboard, openWorkspaceMap, presentation, stopSharing, type DashboardReply,
 } from '../../../renderer/src/bac/dashboard.ts'
 import { DashboardSharing } from '../../../renderer/src/bac/DashboardSharing.tsx'
 import { settingsStore } from '../../../renderer/src/stores/settings-store.ts'
@@ -23,6 +23,21 @@ test('every action sends just its name to the local desktop', async () => {
   const names = ['status', 'choose', 'open', 'start', 'stop', 'share', 'unshare'] as const
   for (const op of names) assert.deepEqual(await dashboard(op), ready)
   assert.deepEqual(bridge.calls, names.map(op => ({ cmd: 'bac_dashboard', args: { op } })))
+})
+
+test('workspace navigation sends no path and cannot degrade into an unscoped launch', async () => {
+  bridge.forget()
+  bridge.answer('bac_dashboard', ready)
+  assert.equal(await openWorkspaceMap('ws-1', 'profile-1'), true)
+  assert.equal(await openWorkspaceMap('ws-2', null), true)
+  bridge.answer('bac_dashboard', { ...ready, notice: 'inProgress' })
+  assert.equal(await openWorkspaceMap('ws-3', null), false)
+  assert.equal(await openWorkspaceMap('', 'profile-1'), false)
+  assert.deepEqual(bridge.calls, [
+    { cmd: 'bac_dashboard', args: { op: 'workMap', workspaceId: 'ws-1', remoteProfileId: 'profile-1' } },
+    { cmd: 'bac_dashboard', args: { op: 'workMap', workspaceId: 'ws-2', remoteProfileId: null } },
+    { cmd: 'bac_dashboard', args: { op: 'workMap', workspaceId: 'ws-3', remoteProfileId: null } },
+  ])
 })
 
 test('uncertain replies and rejected calls never display a healthy central or raw text', async () => {

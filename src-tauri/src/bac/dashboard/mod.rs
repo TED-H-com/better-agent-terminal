@@ -11,6 +11,9 @@ mod tests;
 #[cfg(all(test, target_os = "linux", feature = "desktop"))]
 mod webview_tests;
 mod window;
+mod work_map;
+
+use work_map::Scope;
 
 use crate::bac_local_host::{self as local_host, Sharing};
 use crate::remote_server::RemoteConnectionInfo;
@@ -29,6 +32,7 @@ enum Op {
     Choose,
     Start,
     Open,
+    WorkMap(Scope),
     Stop,
     Share,
     Unshare,
@@ -93,6 +97,10 @@ pub(crate) struct Reply {
     program: Option<PathBuf>,
     central: Central,
     window: bool,
+    // The feature of the launcher that opened this window. A later change
+    // of launcher has no effect until a new window is created.
+    #[serde(skip)]
+    window_supports_map: bool,
     notice: Option<Notice>,
     /// Whether this application's server is shared with the Connector on this computer.
     sharing: Sharing,
@@ -106,8 +114,8 @@ trait Windows {
     fn connection(&self) -> Option<RemoteConnectionInfo>;
     fn choose(&self) -> Result<Option<PathBuf>, ()>;
     fn open(&self) -> bool;
-    fn focus(&self) -> Result<(), ()>;
-    fn create(&self, label: &str, file: Url) -> Result<(), ()>;
+    fn focus(&self, scope: Option<Scope>) -> Result<(), ()>;
+    fn create(&self, label: &str, file: Url, scope: Option<Scope>) -> Result<(), ()>;
     fn destroy_all(&self) -> Result<(), ()>;
 }
 
@@ -134,11 +142,19 @@ impl Controller {
                 return reply;
             }
         };
-        let mut run = |action| Self::perform(&mut sequence, data, windows, action, &mut reply);
+        let scope = match op {
+            Op::WorkMap(selector) => Some(selector),
+            _ => None,
+        };
+        let mut run =
+            |action| Self::perform(&mut sequence, data, windows, action, scope, &mut reply);
         let result = match op {
             Op::Choose => match Self::pick(data, windows) {
                 Ok(Some(picked)) => {
-                    reply = picked;
+                    reply = Reply {
+                        window_supports_map: reply.window_supports_map,
+                        ..picked
+                    };
                     Ok(windows.open())
                 }
                 Ok(None) => Ok(windows.open()),
@@ -152,7 +168,7 @@ impl Controller {
             },
             Op::Status => run(CommandName::Status),
             Op::Start => run(CommandName::Resume),
-            Op::Open => run(CommandName::Browser),
+            Op::Open | Op::WorkMap(_) => run(CommandName::Browser),
             Op::Stop => run(CommandName::Stop),
             // The two files only; the central, the server and the settings are left alone.
             Op::Share => {
@@ -210,10 +226,15 @@ impl Controller {
         data: &Path,
         windows: &impl Windows,
         action: CommandName,
+        scope: Option<Scope>,
         reply: &mut Reply,
     ) -> Result<bool, ()> {
         if action == CommandName::Browser && windows.open() {
-            windows.focus()?;
+            if scope.is_some() && !reply.window_supports_map {
+                reply.notice = Some(Notice::Failed);
+                return Ok(true);
+            }
+            windows.focus(scope)?;
             return Ok(true);
         }
         reply.runtime = Runtime::Invalid;
@@ -231,10 +252,10 @@ impl Controller {
         if reply.program != previous {
             reply.central = Central::Unknown;
         }
-        let dir = match CommandName::Describe.run(program, None)? {
-            Outcome::Ready { version, dir } => {
+        let (dir, map) = match CommandName::Describe.run(program, None)? {
+            Outcome::Ready { version, dir, map } => {
                 reply.version = Some(version);
-                dir
+                (dir, map)
             }
             Outcome::Outdated(version) => {
                 reply.runtime = Runtime::Outdated;
@@ -245,6 +266,10 @@ impl Controller {
             _ => return Err(()),
         };
         reply.runtime = Runtime::Ready;
+        if scope.is_some() && !map {
+            reply.notice = Some(Notice::Failed);
+            return Ok(false);
+        }
         match action.run(program, Some(&dir))? {
             Outcome::State(observed) => {
                 // Absence of a stop record alone says nothing about liveness.
@@ -263,7 +288,8 @@ impl Controller {
             Outcome::File(path) => {
                 let url = window::entry(&dir, &path).ok_or(())?;
                 *sequence = sequence.checked_add(1).ok_or(())?;
-                windows.create(&window::label(*sequence), url)?;
+                windows.create(&window::label(*sequence), url, scope)?;
+                reply.window_supports_map = map;
                 reply.central = Central::Running;
             }
             Outcome::Refused(central, notice) => {

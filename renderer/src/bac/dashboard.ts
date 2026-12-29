@@ -85,6 +85,18 @@ export async function dashboard(op: DashboardOp): Promise<DashboardReply> {
   return { runtime: 'invalid', version: null, program: null, central: 'unknown', window: false, notice: 'failed', sharing: 'failed' }
 }
 
+// An explicit workspace click is the sole scoped navigation. The native
+// window verifies its connection. A rejected selection never opens the fleet.
+export async function openWorkspaceMap(workspaceId: string, remoteProfileId: string | null): Promise<boolean> {
+  if (!workspaceId || remoteProfileId === '') return false
+  try {
+    const reply = await invoke<unknown>('bac_dashboard', { op: 'workMap', workspaceId, remoteProfileId })
+    return valid(reply) && reply.window && reply.notice === null
+  } catch {
+    return false
+  }
+}
+
 // Runs only after the person has confirmed in the dialog. A stopped server is
 // started the way the Settings panel starts it, with the saved port and interface
 // and its defaults; a running one is never restarted. Then the app writes the

@@ -116,6 +116,9 @@ impl std::fmt::Display for ConnectionKey {
 }
 
 struct RunningClient {
+    // bac-hook: dashboard-peer
+    #[cfg(feature = "desktop")]
+    peer_pin: String,
     host: String,
     port: u16,
     compression: RemoteCompression,
@@ -322,6 +325,9 @@ impl RustRemoteClientState {
                         )
                     });
                     let client = Arc::new(RunningClient {
+                        // bac-hook: dashboard-authenticated
+                        #[cfg(feature = "desktop")]
+                        peer_pin: normalize_fingerprint(&fingerprint),
                         host: host.clone(),
                         port,
                         compression,
@@ -553,6 +559,16 @@ impl RustRemoteClientState {
             return Err("remote.invoke: not connected to remote server".to_string());
         }
         Ok(client)
+    }
+
+    // bac-hook: dashboard-direct
+    #[cfg(feature = "desktop")]
+    pub(crate) fn direct_dashboard_peer(&self, window_label: &str) -> Option<String> {
+        let _guard = self.attach_lock.try_lock().ok()?;
+        if self.chains.lock().ok()?.contains_key(window_label) {
+            return None;
+        }
+        Some(self.bound_client(window_label).ok()?.peer_pin.clone())
     }
 
     fn send_invoke(
@@ -1892,6 +1908,9 @@ mod tests {
     fn fake_client() -> Arc<RunningClient> {
         let (tx, _rx) = mpsc::channel();
         Arc::new(RunningClient {
+            // bac-hook: dashboard-fixture
+            #[cfg(feature = "desktop")]
+            peer_pin: "AB".repeat(32),
             host: "host".to_string(),
             port: 9001,
             compression: RemoteCompression::None,
@@ -1963,6 +1982,9 @@ mod tests {
     ) -> (Arc<RunningClient>, SentFrames) {
         let (tx, rx) = mpsc::channel::<ClientCommand>();
         let client = Arc::new(RunningClient {
+            // bac-hook: dashboard-chained
+            #[cfg(feature = "desktop")]
+            peer_pin: "AB".repeat(32),
             host: "host".to_string(),
             port: 9001,
             compression: RemoteCompression::None,
@@ -2050,6 +2072,15 @@ mod tests {
         assert_eq!(direct, json!({ "chained": false }));
         let chained = state.attach_profile("win-chained", "ap01").unwrap();
         assert_eq!(chained, json!({ "chained": true, "contextId": "pc-1" }));
+        // bac-hook: dashboard-proof
+        #[cfg(feature = "desktop")]
+        {
+            assert_eq!(state.direct_dashboard_peer("win-direct"), Some("AB".repeat(32)));
+            assert_eq!(state.direct_dashboard_peer("win-chained"), None);
+            assert_eq!(state.direct_dashboard_peer("other"), None);
+            let _switch = state.attach_lock.lock().unwrap();
+            assert_eq!(state.direct_dashboard_peer("win-direct"), None);
+        }
         assert_eq!(
             sent_for(&sent, "profile:open"),
             vec![(None, json!({ "profileId": "ap01" }))]

@@ -9,7 +9,9 @@
 .bac-overview button { cursor: pointer; font: inherit; text-align: left; color: inherit; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 8px; padding: 8px 12px; }
 .bac-overview button:hover, .bac-overview button[aria-pressed=true] { border-color: var(--accent-color); }
 .bac-overview button:disabled { opacity: .6; cursor: progress; }
-.bac-overview header button { flex-shrink: 0; }
+.bac-workspace-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.bac-overview .bac-workspace-map { border-color: var(--accent-color); color: var(--accent-color); }
+.bac-overview > p[role=status] { margin-top: 8px; color: var(--warning-color, #e19d40); }
 .bac-project-counts, .bac-project-details { display: grid; gap: 12px; }
 .bac-project-counts { grid-template-columns: repeat(4,minmax(0,1fr)); margin-block: 22px; }
 .bac-project-counts button { padding: 12px 16px; display: grid; gap: 4px; }
@@ -24,6 +26,8 @@
 .bac-project-details p { border-top: 1px solid var(--border-color); padding-top: 12px; }
 .bac-project-details p code { color: var(--accent-color); }
 @container (max-width: 580px) {
+  .bac-overview header { flex-direction: column; }
+  .bac-workspace-actions { justify-content: flex-start; }
   .bac-project-counts { grid-template-columns: 1fr 1fr; gap: 6px; }
   .bac-project-details { grid-template-columns: 1fr; }
 }
