@@ -8,7 +8,7 @@ const { __setSdkOverrideForTests } = await import('../src/lib/sdk-loader.mjs')
 const { __setSendEventForTests } = await import('../src/lib/protocol.mjs')
 const { ensureSession, sessions, buildSessionMeta } = await import('../src/lib/state.mjs')
 const { closeLiveQuery } = await import('../src/handlers/claude-send.mjs')
-const { isFastModeDebugEnabled, readFastModePolicy, supportsClaudeFastMode } = await import('../src/lib/fast-mode.mjs')
+const { isFastModeDebugEnabled, readFastModePolicy, supportsClaudeFastMode, registerSdkFastModeModels } = await import('../src/lib/fast-mode.mjs')
 
 const root = mkdtempSync(join(tmpdir(), 'bat-fast-mode-'))
 const savedEnv = { BAT_DEBUG: process.env.BAT_DEBUG, BAT_SIDECAR_DATA_DIR: process.env.BAT_SIDECAR_DATA_DIR }
@@ -51,6 +51,22 @@ try {
   for (const value of ['1', 'true', 'TRUE']) assert.equal(isFastModeDebugEnabled({ BAT_DEBUG: value }), true)
   assert.equal(supportsClaudeFastMode('claude-opus-5-5[1m]'), true)
   for (const model of ['claude-opus-4-7', 'claude-sonnet-4-6', 'opus', 'custom']) assert.equal(supportsClaudeFastMode(model), false)
+
+  for (const model of ['claude-opus-5-6', 'claude-opus-5-6[1m]', 'claude-opus-5-6:auto-compact-300k']) {
+    assert.equal(supportsClaudeFastMode(model), true)
+  }
+  assert.equal(supportsClaudeFastMode('claude-opus-99'), false)
+  registerSdkFastModeModels([
+    { value: 'future-fast', resolvedModel: 'claude-opus-99[1m]', supportsFastMode: true },
+    { value: 'future-slow', supportsFastMode: false },
+    { value: 'future-unknown' },
+  ])
+  for (const model of ['future-fast', 'claude-opus-99', 'claude-opus-99[1m]', 'claude-opus-99:auto-compact-200k']) {
+    assert.equal(supportsClaudeFastMode(model), true)
+  }
+  for (const model of ['future-slow', 'future-unknown', 'claude-opus-99-custom', 'custom']) {
+    assert.equal(supportsClaudeFastMode(model), false)
+  }
 
   policy(true)
   delete process.env.BAT_DEBUG

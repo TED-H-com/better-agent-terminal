@@ -19,9 +19,22 @@ export function readFastModePolicy() {
   }
 }
 
+// Only explicit SDK capability metadata can extend the builtin allowlist.
+const sdkFastModeModels = new Set()
+const fastModeBase = model => String(model || '').replace(/\[1m\](?=:|$)/, '').split(':')[0]
+export function registerSdkFastModeModels(models) {
+  for (const model of models) {
+    if (model?.supportsFastMode !== true || typeof model.value !== 'string' || !model.value) continue
+    sdkFastModeModels.add(fastModeBase(model.value))
+    if (typeof model.resolvedModel === 'string' && model.resolvedModel) {
+      sdkFastModeModels.add(fastModeBase(model.resolvedModel))
+    }
+  }
+}
+
 // Fail closed for unknown/custom models. Never switch a user's model to enable Fast.
 export function supportsClaudeFastMode(model) {
-  return /^claude-opus-(?:5-5|5|4-8)(?:\[|:|$)/.test(String(model || ''))
+  return /^claude-opus-(?:5-6|5-5|5|4-8)(?:\[|:|$)/.test(String(model || '')) || sdkFastModeModels.has(fastModeBase(model))
 }
 
 export function effectiveFastMode(session, policy) {

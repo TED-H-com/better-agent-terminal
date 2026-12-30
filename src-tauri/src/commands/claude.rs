@@ -1650,6 +1650,13 @@ struct ClaudeModelDef {
 /// Ordered newest-first — the picker renders the rows in this order.
 const CLAUDE_MODEL_TABLE: &[ClaudeModelDef] = &[
     ClaudeModelDef {
+        id: "claude-opus-5-6",
+        label: "Opus 5.6",
+        context_window: 1_000_000,
+        windows: &[Some(200_000), Some(300_000), None],
+        description: None,
+    },
+    ClaudeModelDef {
         id: "claude-fable-5-2",
         label: "Fable 5.2",
         context_window: 1_000_000,
@@ -3213,11 +3220,23 @@ impl ClaudeRuntimeRouter {
         is_codex_agent_preset_id(agent_preset) || self.codex.is_owned(session_id)
     }
 
-    fn supported_models(&self, session_id: &str, agent_preset: Option<&str>) -> Value {
+    async fn supported_models(&self, session_id: &str, agent_preset: Option<&str>) -> Value {
         if self.routes_to_codex(session_id, agent_preset) {
             return self.codex.supported_models();
         }
-        claude_builtin_models_native()
+        // Bound picker latency. The sidecar caches discovery and cleans up its
+        // SDK probe independently even if this caller falls back first.
+        match self
+            .sidecar_call(
+                "claude.getSupportedModels",
+                json!({ "sessionId": session_id }),
+                Duration::from_millis(1500),
+            )
+            .await
+        {
+            Ok(models) if models.as_array().is_some_and(|rows| !rows.is_empty()) => models,
+            _ => claude_builtin_models_native(),
+        }
     }
 
     fn supported_efforts(&self, session_id: &str, agent_preset: Option<&str>) -> Value {
@@ -4618,7 +4637,8 @@ pub async fn claude_get_supported_models(
     }
     ensure_local_agent_session_access(&app, &window, &session_id)?;
     Ok(ClaudeRuntimeRouter::from_states(app, &state, &codex_state)
-        .supported_models(&session_id, agent_preset.as_deref()))
+        .supported_models(&session_id, agent_preset.as_deref())
+        .await)
 }
 
 #[cfg(feature = "desktop")]
@@ -6502,7 +6522,19 @@ mod tests {
             .iter()
             .map(|model| model["value"].as_str().unwrap())
             .collect::<Vec<_>>();
-        assert_eq!(values[0], "claude-fable-5-2:auto-compact-200k");
+        assert_eq!(values[0], "claude-opus-5-6:auto-compact-200k");
+        assert!(values.contains(&"claude-opus-5-6:auto-compact-300k"));
+        assert!(values.contains(&"claude-opus-5-6:1m"));
+        assert!(values.contains(&"claude-fable-5-2:auto-compact-200k"));
+        for (model, budget) in [
+            ("claude-opus-5-6", 1_000_000),
+            ("claude-opus-5-6[1m]", 1_000_000),
+            ("claude-opus-5-6:auto-compact-200k", 200_000),
+            ("claude-opus-5-6:auto-compact-300k", 300_000),
+            ("claude-opus-5-6:1m", 1_000_000),
+        ] {
+            assert_eq!(claude_context_window_for_model(Some(model)), budget);
+        }
         assert!(values.contains(&"claude-fable-5-2:auto-compact-300k"));
         assert!(values.contains(&"claude-fable-5-2:1m"));
         assert!(values.contains(&"claude-opus-5-5:auto-compact-200k"));
