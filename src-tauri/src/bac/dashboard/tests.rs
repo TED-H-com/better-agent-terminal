@@ -902,6 +902,29 @@ mod process {
     }
 
     #[test]
+    fn fleet_entry_opens_the_map_only_for_a_compatible_central() {
+        let rig = Rig::new();
+        rig.choose();
+        rig.browser();
+        assert!(rig.act(Op::Open).window);
+        assert!(rig.view.scope.get().is_none());
+        rig.view.visible.set(false);
+        rig.answer(
+            "describe",
+            0,
+            json!({
+                "protocol":1, "runtime_version":"fixture",
+                "features":["embedded_dashboard","pm_work_map_v1"],
+                "data_dir":rig.root.path().join("central"),
+            }),
+        );
+        rig.choose();
+        assert!(rig.act(Op::Open).window);
+        assert!(rig.view.scope.get() == Some(Scope::Fleet));
+        assert!(Scope::Fleet.initial_route().contains("'#/work-map'"));
+    }
+
+    #[test]
     fn scoped_navigation_requires_feature_on_the_opening_launcher() {
         let rig = Rig::new();
         let scope = Scope::new(&"AB".repeat(32), "default", "work").unwrap();

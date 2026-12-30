@@ -288,7 +288,10 @@ impl Controller {
             Outcome::File(path) => {
                 let url = window::entry(&dir, &path).ok_or(())?;
                 *sequence = sequence.checked_add(1).ok_or(())?;
-                windows.create(&window::label(*sequence), url, scope)?;
+                // A Suite user can have bound Work before adding a BAT host
+                // to Central. Open the requested map even during host setup.
+                let initial = scope.or(map.then_some(Scope::Fleet));
+                windows.create(&window::label(*sequence), url, initial)?;
                 reply.window_supports_map = map;
                 reply.central = Central::Running;
             }
