@@ -2631,6 +2631,21 @@ fn invoke_sidecar_for_remote(
         return result;
     }
     let method = channel_to_sidecar_method(channel);
+    if channel == "claude:get-supported-models" {
+        let models = ctx.sidecar_spawn_config().and_then(|cfg| {
+            sidecar.call_with_emit(
+                &cfg,
+                Some(ctx.sidecar_emit_sink()),
+                &method,
+                params.clone(),
+                Duration::from_millis(1500),
+            )
+        });
+        return Ok(match models {
+            Ok(models) if models.as_array().is_some_and(|rows| !rows.is_empty()) => models,
+            _ => claude_cmd::claude_builtin_models_native(),
+        });
+    }
     let cfg = ctx.sidecar_spawn_config().map_err(|err| err.message)?;
     let claimed_claude_login = channel == "claude:auth-login-start";
     if claimed_claude_login {
@@ -3088,7 +3103,7 @@ fn invoke_rust_for_remote(
         }
         "claude:get-supported-models" => match codex_for_remote_catalog(ctx, channel, params) {
             Some(route) => route.map(|codex| codex.supported_models()),
-            None => Ok(claude_cmd::claude_builtin_models_native()),
+            None => return None, // Claude discovery uses the bounded sidecar path below.
         },
         "claude:get-supported-efforts" => match codex_for_remote_catalog(ctx, channel, params) {
             Some(route) => route.map(|codex| codex.supported_efforts()),

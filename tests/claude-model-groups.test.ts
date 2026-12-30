@@ -66,11 +66,23 @@ function main() {
   const rows = groupClaudeModelRows(CLAUDE_BUILTIN_MODELS)
 
   // New releases lead the picker without removing earlier model selections.
-  assert.deepEqual(rows.slice(0, 5).map(row => row.key), [
-    'claude-fable-5-2', 'claude-opus-5-5', 'claude-fable-5-1', 'claude-opus-5', 'claude-fable-5',
+  assert.deepEqual(rows.slice(0, 6).map(row => row.key), [
+    'claude-opus-5-6', 'claude-fable-5-2', 'claude-opus-5-5', 'claude-fable-5-1', 'claude-opus-5', 'claude-fable-5',
   ])
-  assert.equal(rows[0].label, 'Fable 5.2')
-  const fable52 = rows[0]
+  assert.equal(rows[0].label, 'Opus 5.6')
+  const opus56 = rows[0]
+  assert.deepEqual(opus56.options.map(o => o.label), ['200K', '300K', '1M'])
+  for (const option of opus56.options) {
+    assert.equal(sdkModelForClaudeSelection(option.value), 'claude-opus-5-6[1m]')
+    assert.equal(contextWindowForClaudeSelection(option.value), 1_000_000)
+    assert.equal(claudeSelectionForModelAndWindow('claude-opus-5-6[1m]', option.window), option.value)
+  }
+  for (const model of ['claude-opus-5-6', 'claude-opus-5-6[1m]', ...opus56.options.map(o => o.value)]) {
+    assert.deepEqual(getClaudeModelPricing(model), {
+      input: 4, output: 20, cacheRead: 0.20, cacheWrite5m: 5, cacheWrite1h: 8,
+    })
+  }
+  const fable52 = rows[1]
   assert.deepEqual(fable52.options.map(o => o.label), ['200K', '300K', '1M'])
   for (const option of fable52.options) {
     const sdkModel = sdkModelForClaudeSelection(option.value)
@@ -81,7 +93,7 @@ function main() {
   }
   assert.equal(sdkModelForClaudeSelection('claude-fable-5-2'), 'claude-fable-5-2[1m]')
 
-  const opus55 = rows[1]
+  const opus55 = rows[2]
   assert.deepEqual(opus55.options.map(o => o.label), ['200K', '300K', '1M'])
   for (const option of opus55.options) {
     const sdkModel = sdkModelForClaudeSelection(option.value)
@@ -107,7 +119,7 @@ function main() {
     `expected fewer rows than presets, got ${rows.length} vs ${CLAUDE_BUILTIN_MODELS.length}`,
   )
 
-  const fable51 = rows[2]
+  const fable51 = rows[3]
   assert.deepEqual(
     fable51.options.map(o => o.label),
     ['200K', '300K', '1M'],

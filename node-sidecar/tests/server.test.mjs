@@ -498,6 +498,23 @@ async function inProcess() {
     'sidecar CLAUDE_MODEL_TABLE drifted from renderer/src/utils/claude-model-presets.ts',
   )
 
+  const rustSource = await readFile(new URL('../../src-tauri/src/commands/claude.rs', import.meta.url), 'utf8')
+  const rustTableSource = rustSource.match(/const CLAUDE_MODEL_TABLE[^=]*= &\[([\s\S]*?)\n\];/)
+  assert.ok(rustTableSource, 'could not locate Rust CLAUDE_MODEL_TABLE')
+  const rustTable = [...rustTableSource[1].matchAll(/ClaudeModelDef \{([^{}]*)\}/g)].map(entry => {
+    const field = re => entry[1].match(re)?.[1]
+    return {
+      id: field(/id:\s*"([^"]+)"/),
+      label: field(/label:\s*"([^"]+)"/),
+      contextWindow: numeric(field(/context_window:\s*([\d_]+)/) ?? '0'),
+      windows: [...(field(/windows:\s*&\[([^\]]*)\]/) ?? '').matchAll(/Some\(([\d_]+)\)|None/g)]
+        .map(match => match[1] ? numeric(match[1]) : null),
+      description: field(/description:\s*Some\("([^"]*)"\)/) ?? null,
+    }
+  })
+  assert.deepEqual(rustTable, tsTable, 'Rust CLAUDE_MODEL_TABLE drifted from renderer')
+  assert.equal(CLAUDE_BUILTIN_MODELS[0].value, 'claude-opus-5-6:auto-compact-200k')
+
   // The derived lists get their own guards, with the expected side computed
   // from the TS table — so drift in either the table or the sidecar's
   // derivation of it is caught.
@@ -586,14 +603,21 @@ async function inProcess() {
   // Note: dedup operates on CLAUDE_BUILTIN_DEDUP_KEYS (base ids and
   // [1m] variants), not on CLAUDE_BUILTIN_MODELS.value (which contains
   // preset suffixes like :auto-compact-200k that the SDK never emits).
+  let discoveryClosed = 0
+  let discoveryController
   const fakeSdk = {
-    query() {
+    query({ options }) {
+      discoveryController = options.abortController
       return {
+        close() { discoveryClosed++ },
         async supportedModels() {
           return [
             { value: 'claude-opus-4-6', displayName: 'dup', description: 'dup' },
             { value: 'claude-sonnet-4-6[1m]', displayName: '1m variant', description: '1m' },
-            { value: 'fake-sdk-only-model', displayName: 'fake', description: 'fake-only' },
+            { value: 'opus', resolvedModel: 'claude-opus-5-6', supportsFastMode: true },
+            { value: 'opus-1m', resolvedModel: 'claude-opus-5-6[1m]' },
+            { value: 'claude-opus-5-6[1m]' },
+            { value: 'fake-sdk-only-model', supportsFastMode: true, displayName: 'fake', description: 'fake-only' },
           ]
         },
       }
@@ -610,6 +634,11 @@ async function inProcess() {
     const fake = augReply.result.find(m => m.value === 'fake-sdk-only-model')
     assert.ok(fake, 'fake SDK-only model missing from result')
     assert.equal(fake.source, 'sdk')
+    assert.equal(discoveryClosed, 1)
+    assert.equal(discoveryController.signal.aborted, true)
+    assert.ok(!augReply.result.some(m => ['opus', 'opus-1m', 'claude-opus-5-6[1m]'].includes(m.value)))
+    const { supportsClaudeFastMode } = await import('../src/lib/fast-mode.mjs')
+    assert.equal(supportsClaudeFastMode('fake-sdk-only-model'), true)
     // Duped builtin still present and tagged 'builtin' (not overwritten).
     const dupBase = augReply.result.find(m => m.value === 'claude-opus-4-6')
     assert.equal(dupBase.source, 'builtin')
@@ -622,6 +651,31 @@ async function inProcess() {
   } finally {
     __setSdkOverrideForTests(undefined)
     __resetMetadataCacheForTests()
+  }
+
+  // SDK errors and stalled initialization must return builtins and clean up.
+  for (const failure of ['throw', 'timeout']) {
+    let closed = false
+    let controller
+    __setSdkOverrideForTests({ query({ options }) {
+      controller = options.abortController
+      return {
+        supportedModels() {
+          return failure === 'throw' ? Promise.reject(new Error('SDK unavailable')) : new Promise(() => {})
+        },
+        close() { closed = true },
+      }
+    } })
+    __resetMetadataCacheForTests()
+    try {
+      const reply = await dispatch({ jsonrpc: '2.0', id: 63, method: 'claude.getSupportedModels' })
+      assert.deepEqual(reply.result, CLAUDE_BUILTIN_MODELS.map(m => ({ ...m, source: 'builtin' })))
+      assert.equal(closed, true)
+      assert.equal(controller.signal.aborted, true)
+    } finally {
+      __setSdkOverrideForTests(undefined)
+      __resetMetadataCacheForTests()
+    }
   }
 
   // Metadata cache contract. getSupportedModels still spawns a fresh
@@ -3546,6 +3600,12 @@ async function inProcess() {
   // expectedContextWindowForModel: hits map; falls back to base id by
   // stripping [1m]; returns null for unknown.
   assert.equal(expectedContextWindowForModel('claude-opus-5[1m]'), 1000000)
+  assert.equal(expectedContextWindowForModel('claude-opus-5-6[1m]'), 1000000)
+  for (const [preset, budget] of [['auto-compact-200k', 200000], ['auto-compact-300k', 300000], ['1m', 1000000]]) {
+    const selection = `claude-opus-5-6:${preset}`
+    assert.equal(expectedContextWindowForModel(selection), budget)
+    assert.equal(mod.sdkModelForClaudeSelection(selection), 'claude-opus-5-6[1m]')
+  }
   assert.equal(expectedContextWindowForModel('claude-fable-5-2[1m]'), 1000000)
   for (const [preset, budget] of [['auto-compact-200k', 200000], ['auto-compact-300k', 300000], ['1m', 1000000]]) {
     const selection = `claude-fable-5-2:${preset}`

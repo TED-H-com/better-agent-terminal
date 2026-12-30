@@ -11,6 +11,7 @@ import { join, basename } from 'node:path'
 import { registerHandler, sendEvent } from '../lib/protocol.mjs'
 import { loadAnthropicSdk } from '../lib/sdk-loader.mjs'
 import { sessions, buildSessionMeta } from '../lib/state.mjs'
+import { registerSdkFastModeModels } from '../lib/fast-mode.mjs'
 import { CLAUDE_BUILTIN_MODELS, CLAUDE_BUILTIN_DEDUP_KEYS } from '../lib/models.mjs'
 import { scanSkills } from '../lib/skills.mjs'
 import { stripTaskNotifications, isHarnessNoiseUserText } from '../lib/harness-noise.mjs'
@@ -293,20 +294,39 @@ registerHandler('claude.getSupportedModels', async (params) => {
   if (isCodexSession(String(params?.sessionId ?? ''))) return getCodexSupportedModels()
   return cachedSdkRead('getSupportedModels', async () => {
     const builtins = CLAUDE_BUILTIN_MODELS.map(m => ({ ...m, source: 'builtin' }))
+    let instance
+    let timer
+    const abortController = new AbortController()
     try {
       const sdk = await loadAnthropicSdk()
       if (!sdk) return builtins
       const dedupKeys = new Set(CLAUDE_BUILTIN_DEDUP_KEYS)
-      const instance = sdk.query({ prompt: '', options: { cwd: '/' } })
-      const sdkModels = await instance.supportedModels()
+      instance = sdk.query({ prompt: '', options: { cwd: '/', abortController } })
+      const sdkModels = await Promise.race([
+        instance.supportedModels(),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error('SDK model discovery timed out')), 5_000)
+        }),
+      ])
       const sdkFiltered = (Array.isArray(sdkModels) ? sdkModels : [])
-        .filter(m => m && typeof m.value === 'string'
-          && !dedupKeys.has(m.value)
-          && !dedupKeys.has(`${m.value}[1m]`))
+        .filter(m => {
+          if (!m || typeof m.value !== 'string' || !m.value) return false
+          const keys = [m.value, m.resolvedModel]
+            .filter(key => typeof key === 'string' && key)
+            .map(key => key.replace(/\[1m\]$/, ''))
+          if (keys.some(key => dedupKeys.has(key) || dedupKeys.has(`${key}[1m]`))) return false
+          keys.forEach(key => dedupKeys.add(key))
+          return true
+        })
         .map(m => ({ ...m, source: 'sdk' }))
+      registerSdkFastModeModels(sdkFiltered)
       return [...builtins, ...sdkFiltered]
     } catch {
       return builtins
+    } finally {
+      clearTimeout(timer)
+      abortController.abort()
+      try { instance?.close?.() } catch { /* already closed */ }
     }
   })
 })
