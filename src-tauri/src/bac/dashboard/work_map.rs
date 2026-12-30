@@ -73,7 +73,10 @@ fn normalize(pin: &str) -> Option<String> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) struct Scope([u8; 32]);
+pub(super) enum Scope {
+    Fleet,
+    Workspace([u8; 32]),
+}
 
 impl Scope {
     pub(super) fn new(pin: &str, profile: &str, workspace: &str) -> Option<Self> {
@@ -81,16 +84,19 @@ impl Scope {
             return None;
         }
         let input = serde_json::to_vec(&[normalize(pin)?.as_str(), profile, workspace]).ok()?;
-        Some(Self(Sha256::digest(input).into()))
+        Some(Self::Workspace(Sha256::digest(input).into()))
     }
 
     fn fragment(self) -> String {
-        let digest: String = self.0.iter().map(|byte| format!("{byte:02x}")).collect();
+        let Self::Workspace(bytes) = self else {
+            return "/work-map".to_owned();
+        };
+        let digest: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
         format!("/work-map/bat/{digest}")
     }
 
     // Run at document start so the application never first requests the
-    // unscoped projection. Only fixed lowercase hex is interpolated.
+    // unscoped projection for a workspace. Routes use literals and a hex digest.
     pub(super) fn initial_route(self) -> String {
         format!(
             "if (window === window.top && location.protocol === 'http:' && location.hostname === '127.0.0.1' && location.port && location.pathname === '/dashboard/' && !location.hash) history.replaceState(history.state, '', '#{}');",
@@ -116,7 +122,7 @@ pub(super) fn destination(mut url: Url, scope: Option<Scope>) -> Result<Option<U
                 .fragment()
                 .is_some_and(|f| f.starts_with("/work-map/bat/")) =>
         {
-            "/work-map".to_owned()
+            Scope::Fleet.fragment()
         }
         None => return Ok(None),
     };
