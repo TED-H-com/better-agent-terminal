@@ -1,5 +1,6 @@
 {
   "common": {
+    "mailDropFailed": "Could not attach the email. Drop up to 10 .msg or .eml files, each 64 MiB or smaller. You can also save the email first and drag the file here.",
     "page": "Page",
     "nextPage": "Next",
     "previousPage": "Previous",
@@ -106,6 +107,8 @@
     "customModelPlaceholder": "Enter a model ID",
     "defaultClaudeModel": "Default Claude Model",
     "defaultClaudeModelHint": "Model used for new Claude Agent sessions. Agent default means BAT does not override Claude's own default.",
+    "codexBlueMode": "Prefer Daybreak Blue in Codex",
+    "codexBlueModeHint": "For each new turn, use Blue when the account and model support it. Eligible models show (blue). Otherwise, use standard mode.",
     "defaultCodexModel": "Default Codex Model",
     "defaultCodexModelHint": "Model used for new Codex Agent sessions. Agent default means BAT uses the Codex runtime default.",
     "defaultEffort": "Default Effort Level",
