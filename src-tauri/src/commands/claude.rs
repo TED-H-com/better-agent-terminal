@@ -1459,20 +1459,6 @@ fn list_claude_sessions_in_projects(cwd: &str, projects_dir: &Path) -> Vec<Sessi
     deduped
 }
 
-fn walk_jsonl_files(root: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(root) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            walk_jsonl_files(&path, out);
-        } else if path.is_file() && path.extension().and_then(|ext| ext.to_str()) == Some("jsonl") {
-            out.push(path);
-        }
-    }
-}
-
 fn first_codex_input_text(value: &Value) -> Option<String> {
     let payload = value.get("payload")?;
     payload
@@ -1563,7 +1549,7 @@ fn read_codex_session_summary(path: &Path) -> Option<(String, String, String)> {
 fn list_codex_sessions_in_root(root: &Path, cwd: &str) -> Vec<SessionListEntry> {
     let target_cwd = normalize_codex_cwd_for_match(cwd);
     let mut files = Vec::new();
-    walk_jsonl_files(root, &mut files);
+    crate::codex_app_server::walk_codex_session_logs(root, &mut files);
     let mut results = Vec::new();
     for path in files {
         let Ok(metadata) = fs::metadata(&path) else {
@@ -4285,6 +4271,28 @@ pub async fn codex_account_info(
     codex: State<'_, CodexAppServerState>,
 ) -> Result<Value, BridgeError> {
     Ok(codex.account_info(&HostContext::from_app(app.clone())))
+}
+
+#[cfg(feature = "desktop")]
+#[tauri::command]
+pub async fn codex_blue_models(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: State<'_, SidecarState>,
+    codex: State<'_, CodexAppServerState>,
+) -> Result<Value, BridgeError> {
+    let ctx = HostContext::from_app(app);
+    if let Some(result) = remote_invoke_for_window(
+        &ctx, &state, &window, "codex:blue-models", vec![], DEFAULT_TIMEOUT,
+    ).await {
+        return result;
+    }
+    let codex = codex.inner().clone();
+    crate::async_rt::spawn_blocking(move || codex.blue_models(&ctx))
+        .await
+        .map_err(|err| BridgeError { message: format!("Codex model lookup failed: {err}") })?
+        .map(|models| json!(models))
+        .map_err(|message| BridgeError { message })
 }
 
 #[cfg(feature = "desktop")]

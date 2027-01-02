@@ -31,7 +31,8 @@ import { useRemoteDropUpload } from '../utils/remote-drop-upload'
 import { RemoteUploadConfirmDialog } from './RemoteUploadConfirmDialog'
 import { getHostUsageSnapshot, rateLimitsFromHostUsage, subscribeHostUsage } from '../utils/claude-usage-cache'
 import { displayNameForClaudeSelection } from '../utils/claude-model-presets'
-import { CODEX_MODELS, DEFAULT_CODEX_MODEL, codexModelValueForRow, groupCodexModelRows, splitCodexModelSelection, type CodexModelPickerRow } from '../utils/codex-models'
+import { refreshCodexBlueModels, useCodexBlueModels } from '../hooks/useCodexBlueModels'
+import { CODEX_MODELS, codexBlueSuffix, DEFAULT_CODEX_MODEL, codexModelValueForRow, groupCodexModelRows, splitCodexModelSelection, type CodexModelPickerRow } from '../utils/codex-models'
 import { codexAttachmentMode, prepareCodexAttachments } from '../utils/codex-attachments'
 import { shouldNavigateInputHistoryFromTextarea } from '../utils/input-history-navigation'
 import { buildSnippetContextPrompt, parseSnippetSlashCommand, type SnippetForContext } from '../utils/snippet-command'
@@ -388,6 +389,9 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
     }
     return t?.model || settingsStore.getSettings().defaultClaudeModel || ''
   })
+  const blueEnabled = useSettings(s => s.codexBlueMode === true)
+  const blueModels = useCodexBlueModels(blueEnabled || isRemoteConnected)
+  const blueSuffix = codexBlueSuffix(currentModel, blueModels, sessionMeta)
   const currentModelLabel = useMemo(() => displayNameForPanelModel(currentModel), [currentModel])
   const currentModelContextSuffix = useMemo(
     () => formatContextWindowSuffix(currentModelLabel, sessionMeta?.contextWindow),
@@ -2272,6 +2276,7 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
 
   // Fetch supported models on demand when model list is opened (no session required)
   useEffect(() => {
+    if (showModelList) void refreshCodexBlueModels()
     if (showModelList && availableModels.length === 0) {
       host.claude.getSupportedModels(sessionId).then((models: ModelInfo[]) => {
         if (models && models.length > 0) setAvailableModels(models)
@@ -5258,7 +5263,7 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
                       onClick={() => handleModelSelect(codexModelValueForRow(row, carriedWindow))}
                     >
                       <div className="claude-model-row-main">
-                        <span className="claude-model-row-label">{row.label}</span>
+                        <span className="claude-model-row-label">{row.label}{codexBlueSuffix(row.key, blueModels)}</span>
                         <span className="claude-model-row-desc">{row.description}</span>
                       </div>
                       {row.options.length > 0 && (
@@ -5653,9 +5658,9 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
               <span
                 className="claude-status-btn"
                 onClick={() => setShowModelList(true)}
-                title={`Model: ${currentModelTitle} (click to select)`}
+                title={`Model: ${currentModelTitle}${blueSuffix} (click to select)`}
               >
-                {'</>'} {currentModelLabel || currentModel || '(default)'}{currentModelContextSuffix}
+                {'</>'} {currentModelLabel || currentModel || '(default)'}{currentModelContextSuffix}{blueSuffix}
               </span>
             )}
             {(isCodexSession || !isV2Session) && <AgentFastModeCheckbox sessionId={sessionId}
@@ -6222,7 +6227,7 @@ const CodexAgentPanelContent = memo(function CodexAgentPanelContent({ sessionId,
             if (!model) return null
             return (
               <span key="model" className="claude-statusline-item" title={`model: ${model}`}>
-                {displayNameForPanelModel(model)}
+                {displayNameForPanelModel(model)}{codexBlueSuffix(model, blueModels, sessionMeta)}
               </span>
             )
           },

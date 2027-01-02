@@ -29,6 +29,8 @@ mod transcript_file;
 mod commands;
 mod connection_diagnostics;
 mod event_hub;
+#[cfg(all(windows, feature = "desktop"))]
+mod windows_drop;
 mod rate_limit_resume;
 mod host_context;
 // Not desktop-gated: turns run on the headless bat-server too, and its samples
@@ -190,6 +192,10 @@ pub fn run(mut context: tauri::Context<tauri::Wry>) {
     #[cfg(windows)]
     drop(startup_guard);
     app.run(|app_handle, event| {
+        #[cfg(windows)]
+        if let tauri::RunEvent::Exit = event {
+            windows_drop::cleanup();
+        }
         if let tauri::RunEvent::ExitRequested { .. } = event {
             // Capture refreshed Codex tokens / memory back to the active
             // account's store before exit (no-op unless unified mode is ON).
@@ -436,6 +442,7 @@ fn app_builder(headless: bool) -> tauri::Builder<tauri::Wry> {
             claude_cmd::claude_account_remove,
             claude_cmd::claude_account_mark_warning_shown,
             claude_cmd::codex_account_info,
+            claude_cmd::codex_blue_models,
             claude_cmd::codex_account_list,
             claude_cmd::codex_account_switch,
             claude_cmd::codex_unified_status,

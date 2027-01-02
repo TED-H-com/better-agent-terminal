@@ -11,7 +11,8 @@ import { AgentPresetId, getVisiblePresets } from '../types/agent-presets'
 import { buildConnectionUrl } from '../utils/connection-url'
 import { checkUpdatesNow, getUpdateState, subscribeUpdate } from '../lib/auto-update'
 import { CLAUDE_BUILTIN_MODELS } from '../utils/claude-model-presets'
-import { CODEX_MODELS } from '../utils/codex-models'
+import { useCodexBlueModels } from '../hooks/useCodexBlueModels'
+import { CODEX_MODELS, codexBlueSuffix } from '../utils/codex-models'
 import { LoginDialog } from './LoginDialog'
 import { formatAuthErrorMessage } from '../utils/error-message'
 import { AgentSettings } from '../bac/AgentSettings'
@@ -115,6 +116,9 @@ export function SettingsPanel({ onClose, isRemoteProfile = false, remoteOrigin =
   const [settings, setSettings] = useState<AppSettings>(settingsStore.getSettings())
   const [rateLimitResumeSaving, setRateLimitResumeSaving] = useState(false)
   const [rateLimitResumeError, setRateLimitResumeError] = useState('')
+  const [blueSaving, setBlueSaving] = useState(false)
+  const [blueError, setBlueError] = useState('')
+  const blueModels = useCodexBlueModels(activeTab === 'agent' && settings.codexBlueMode === true)
   const [fastModeSaving, setFastModeSaving] = useState(false)
   const [fastModeError, setFastModeError] = useState('')
   const [availableFonts, setAvailableFonts] = useState<Set<FontType>>(new Set())
@@ -996,7 +1000,7 @@ export function SettingsPanel({ onClose, isRemoteProfile = false, remoteOrigin =
                     <option value="">{t('settings.agentModelDefault')}</option>
                     {CODEX_MODELS.map(model => (
                       <option key={model.value} value={model.value}>
-                        {model.displayName}
+                        {model.displayName}{codexBlueSuffix(model.value, blueModels)}
                       </option>
                     ))}
                     <option value={CUSTOM_MODEL_OPTION}>{t('settings.customModel')}</option>
@@ -1010,6 +1014,22 @@ export function SettingsPanel({ onClose, isRemoteProfile = false, remoteOrigin =
                     />
                   )}
                   <p className="settings-hint">{t('settings.defaultCodexModelHint')}</p>
+                </div>
+                <div className="settings-group checkbox-group">
+                  <label>
+                    <input type="checkbox" checked={settings.codexBlueMode === true} disabled={blueSaving}
+                      onChange={async e => {
+                        const enabled = e.target.checked
+                        setBlueSaving(true)
+                        setBlueError('')
+                        try { await settingsStore.setCodexBlueMode(enabled) }
+                        catch (err) { setBlueError(err instanceof Error ? err.message : String(err)) }
+                        finally { setBlueSaving(false) }
+                      }} />
+                    {t('settings.codexBlueMode')}
+                  </label>
+                  <p className="settings-hint">{t('settings.codexBlueModeHint')}</p>
+                  {blueError && <p className="settings-hint" role="alert">{blueError}</p>}
                 </div>
                 <div className="settings-group">
                   <label>{t('settings.defaultCodexEffort')}</label>
